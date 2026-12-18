@@ -1,0 +1,369 @@
+"use strict";
+const $=id=>document.getElementById(id);
+// Keep the launch capability out of copied URLs and persistent localStorage.
+// A reload loses JS globals, but keeps this tab's origin-specific sessionStorage.
+const sessionKey="aida.launch";
+let token=location.hash.slice(1);
+let tabStorage=true;
+try{
+  if(token)sessionStorage.setItem(sessionKey,token);
+  else token=sessionStorage.getItem(sessionKey)||"";
+}catch{tabStorage=false}
+if(location.hash)history.replaceState(null,"","/");
+let connected=false;
+let state, pending=false, previewed;
+let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;
+function voiceStatus(msg){
+  $("voiceStatus").textContent=msg;
+  $("voiceStatus").hidden=!msg;
+}
+function stopAudio(discard=false){
+  voiceEpoch++;
+  if(player){player.pause();player.currentTime=0}
+  if(discard){
+    if(audioURL)URL.revokeObjectURL(audioURL);
+    player=null;clip=null;audioURL=null;engine="";
+  }
+  $("playback").hidden=!clip;
+  $("playback").textContent="Replay";
+  voiceStatus(speaking?"Voice on · Eligible replies only":"");
+}
+async function playClip(){
+  if(!clip||!speaking)return;
+  const epoch=++voiceEpoch;
+  $("playback").hidden=false;
+  $("playback").textContent="Stop";
+  try{
+    if(!player){
+      voiceStatus("Preparing local voice…");
+      const data=await api("audio",{clip});
+      if(epoch!==voiceEpoch)return;
+      engine=data.engine;
+      const bytes=Uint8Array.from(atob(data.wav),c=>c.charCodeAt(0));
+      audioURL=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
+      player=new Audio(audioURL);
+    }
+    player.onended=()=>{
+      if(epoch!==voiceEpoch)return;
+      $("playback").textContent="Replay";
+      voiceStatus(engine+" · Finished");
+    };
+    await player.play();
+    if(epoch===voiceEpoch)voiceStatus(engine+" · Speaking");
+  }catch(e){
+    if(epoch!==voiceEpoch)return;
+    $("playback").textContent="Replay";
+    voiceStatus(e.name==="NotAllowedError"?"Press Replay to allow audio.":e.message);
+  }
+}
+function showVoice(result){
+  if(muteQueued)return;
+  speaking=result.enabled;stopAudio(true);
+  $("voice").setAttribute("aria-pressed",String(speaking));
+  $("voiceTitle").textContent=speaking?"Voice on":"Voice off";
+  $("voiceMode").hidden=!speaking;
+  $("voiceMode").value=result.mode;
+  clip=result.clip;
+  if(clip)playClip();
+  else if(speaking)voiceStatus(result.note?result.note.replace(/^\[voice: |\]$/g,""):"Voice on · Eligible replies only");
+}
+$("playback").onclick=()=>$("playback").textContent==="Stop"?stopAudio():playClip();
+function setVoice(command){
+  stopAudio(true);
+  if(pending&&command==="off"){
+    muteQueued=true;
+    $("voiceTitle").textContent="Muting…";
+    return;
+  }
+  task(async()=>showVoice(await api("voice",{command})));
+}
+$("voice").onclick=()=>setVoice(speaking?"off":"on");
+$("voiceMode").onchange=()=>setVoice($("voiceMode").value);
+window.addEventListener("pagehide",()=>stopAudio(true));
+function node(tag,text,cls){
+  const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;
+}
+function notice(msg=""){$("notice").textContent=msg;$("notice").hidden=!msg}
+function connection(ready,message=""){
+  connected=ready;
+  $("reconnect").hidden=true;
+  for(const el of document.querySelectorAll("nav button,[data-tab],#voice,#voiceMode,#finish,#send,#document,#example")){
+    el.disabled=!ready;
+  }
+  if(!ready){
+    stopAudio(true);
+    $("model").textContent="Not connected";
+    notice(message);
+  }else if(!tabStorage){
+    notice("Tab storage is disabled. Keep the private launch link to reconnect after a reload.");
+  }else notice();
+}
+function disconnected(){
+  token="";
+  try{sessionStorage.removeItem(sessionKey)}catch{}
+  const msg="This tab is not connected. Copy your draft, then run Aida.command (Mac), Aida.cmd (Windows) or bash run.sh (Linux) again.";
+  connection(false,msg);
+  return new Error(msg);
+}
+async function api(action,fields={}){
+  if(!token)throw disconnected();
+  let resp,body;
+  try{
+    resp=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","X-Aida":token},body:JSON.stringify({action,...fields})});
+    if(resp.status!==403)body=await resp.json();
+  }catch{
+    const error=new Error("Connection lost. Delivery is uncertain. Retry checks the connection without repeating your request.");
+    connection(false,error.message);
+    $("reconnect").hidden=false;
+    throw error;
+  }
+  if(resp.status===403)throw disconnected();
+  if(!resp.ok)throw Error(body.error||"Use the private address in the terminal.");
+  if(body.data?.retry){
+    resetChat();render(body.data);
+    throw Error("Conversation ended and the records changed. Review the refreshed list and retry your edit.");
+  }
+  return body.data;
+}
+async function task(fn){
+  if(pending)return notice("Wait for the current operation.");
+  pending=true;notice();
+  try{await fn()}catch(e){notice(e.message)}finally{
+    if(muteQueued){
+      muteQueued=false;
+      try{showVoice(await api("voice",{command:"off"}))}
+      catch(e){muteQueued=true;notice("Playback muted locally. "+e.message)}
+    }
+    pending=false;
+  }
+}
+function button(label,fn){
+  const el=node("button",label);el.onclick=()=>task(fn);return el;
+}
+function resetChat(){
+  $("continuing").hidden=true;
+  stopAudio(true);
+  $("messages").replaceChildren($("welcome")||node("p","Ready for a new conversation.","hint"));
+  $("messages").firstChild.hidden=false;
+}
+function sourceIdentity(record){
+  const p=record.provenance;
+  const details=node("details","","lineage");
+  details.append(node("summary","Source & identity · Revision "+p.revision));
+  const rows=node("dl","");
+  function row(label,value){
+    rows.append(node("dt",label),node("dd",value||"Not recorded"));
+  }
+  function event(label,e){
+    if(!e)return;
+    row(label,e.kind.replaceAll("-"," ")+" · "+(e.ref||"No reference"));
+    row(label+" time",e.at);
+  }
+  row("Memory ID",p.record_id);
+  row("Profile ID",p.profile_id);
+  row("State",p.status+" · "+p.source_status);
+  event("Origin",p.origin);
+  if(p.revision>1)event("Latest revision",p.current);
+  event("Last support",p.last_support);
+  if(p.recorded_source)row("Original source label",p.recorded_source);
+  row("Text SHA-256",p.claim_sha256);
+  details.append(rows);
+  if(p.legacy)details.append(node("small","Legacy record. Revision counting begins at migration; earlier changes are unknown."));
+  if(p.imported)details.append(node("small","Imported metadata. Original evidence may not be available here."));
+  details.append(node("small","Attribution describes where a record came from. It does not verify its truth or establish review."));
+  return details;
+}
+let auditRows=null;
+$("getInventory").onclick=()=>task(async()=>{
+  auditRows=await api("provenance");
+  $("inventoryText").textContent=JSON.stringify(auditRows,null,2);
+  $("inventoryText").hidden=false;
+  $("saveInventory").disabled=false;
+});
+$("saveInventory").onclick=()=>{
+  if(!auditRows)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(auditRows,null,2)],{type:"application/json"}));
+  const a=node("a","");a.href=url;a.download="aida-memory-metadata.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
+function render(data){
+  state=data;
+  auditRows=null;$("inventoryText").textContent="";$("inventoryText").hidden=true;
+  $("saveInventory").disabled=true;
+  $("facts").replaceChildren();$("beliefs").replaceChildren();$("choices").replaceChildren();
+  $("download").disabled=true;$("previewText").hidden=true;
+  for(const kind of ["facts","beliefs"]){
+    if(!data[kind].length)$(kind).append(node("p",kind==="facts"?"No saved preferences yet.":"No saved conclusions yet."));
+    data[kind].forEach((f,i)=>{
+      const card=node("div","","card");card.append(node("p",f.text));
+      if(kind==="facts"){
+        card.append(node("small",f.kind+" · "+f.source));
+        card.append(button("Correct",async()=>{
+          const text=prompt("Replace this saved fact with:",f.text);
+          if(!text||text===f.text)return;
+          render(await api("edit",{record_id:f.provenance?.record_id,index:i,text,revision:data.revision}));resetChat();notice("Saved correction. The previous chat has ended.");
+        }),button("Forget",async()=>{
+          if(!confirm("Remove this active fact? Old snapshots may still contain it."))return;
+          render(await api("forget",{record_id:f.provenance?.record_id,index:i,revision:data.revision}));resetChat();notice("Removed from active facts.");
+        }));
+      }else{
+        const d=node("details","");d.append(node("summary","Why Aida holds this"),node("pre",f.why));card.append(d);
+      }
+      if(f.provenance)card.append(sourceIdentity(f));
+      $(kind).append(card);
+      const box=node("input","");box.type="checkbox";box.value=f.provenance?.record_id||kind[0]+i;
+      box.onchange=()=>{$("download").disabled=true;$("previewText").hidden=true};
+      const label=node("label","");label.append(box," "+f.text);$("choices").append(label);
+    });
+  }
+  if(!$("choices").children.length)$("choices").append(node("p","No records to export. You can still open a transfer."));
+}
+function system(d){
+  $("model").textContent=d.chat+" · "+d.backend;
+  $("health").textContent=d.status;$("diag").replaceChildren();
+  for(const [k,v] of Object.entries(d)){
+    if(["models","status"].includes(k))continue;
+    const text=k==="readers"?Object.entries(v).map(([r,ok])=>r+": "+(ok?"ready":"unavailable")).join(" · "):Array.isArray(v)?v.join("\n"):String(v);
+    $("diag").append(node("dt",k.replaceAll("_"," ")),node("dd",text));
+  }
+  for(const role of ["chat","review"]){
+    const select=$(role+"model");
+    select.replaceChildren(...d.models.map(m=>new Option(m,m)));
+    select.value=d.models.includes(d[role])?d[role]:d[role]+":latest";
+  }
+  $("save").disabled=!d.models.length;
+}
+document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>task(async()=>{
+  const tab=b.dataset.tab;
+  if(tab!=="chat")stopAudio(true);
+  document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==tab);
+  document.querySelectorAll("nav button").forEach(n=>n.dataset.tab===tab?n.setAttribute("aria-current","page"):n.removeAttribute("aria-current"));
+  if(tab==="memory"||tab==="transfer")render(await api("state"));
+  if(tab==="system")system(await api("doctor"));
+  if(tab!=="transfer")$("key").value="";
+}));
+function sourcePanel(reply,receipt){
+  if(!receipt.excerpts&&receipt.sources.some(s=>s.claim.startsWith("You asked"))){
+    const reveal=button("Show excerpts",async()=>{
+      const next=await api("recall_excerpts",{receipt});
+      reply.textContent=next.answer;
+      sourcePanel(reply,next);
+    });
+    reveal.className="reveal";
+    reply.append(reveal,node("small","May show personal text from earlier questions.","hint"));
+  }
+  const details=node("details","","recall");
+  details.append(node("summary","Check sources · "+receipt.sources.length+" references"));
+  details.append(node("p","Local records only · No model used. Considered "+receipt.considered+
+    " of "+receipt.completed+" completed threads. Times mark the end of a thread, not individual messages."));
+  receipt.sources.forEach((s,i)=>{
+    const row=node("div","","source");
+    row.append(node("b","["+(i+1)+"] "+s.claim),node("div",s.thread_end),
+      node("code",s.source),node("code","SHA-256 "+s.sha256));
+    details.append(row);
+  });
+  for(const [reason,n] of Object.entries(receipt.omissions)){
+    details.append(node("div",reason+" · "+n));
+  }
+  details.append(node("p","The check compares these records with the current local files. It cannot prove who wrote them. The JSON includes the excerpts and record IDs shown here."));
+  const result=node("div","","verification");
+  result.setAttribute("role","status");
+  details.append(button("Recheck records",async()=>{
+    result.textContent="Checking…";
+    const verdict=await api("verify_recall",{receipt});
+    result.textContent=({
+      match:"Match: this report is reproducible from the current local records.",
+      changed:"Records or coverage changed. Ask again for an updated report.",
+      invalid:"This report does not match its fingerprint.",
+      unsupported:"This report version is not supported."
+    })[verdict]||"Unable to verify.";
+  }),button("Save audit JSON",()=>{
+    const url=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:"application/json"}));
+    const a=node("a","");a.href=url;a.download="aida-recall-"+receipt.fingerprint.slice(0,12)+".json";
+    a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }),result);
+  details.append(node("code",receipt.version+" · Report SHA-256 "+receipt.fingerprint));
+  reply.append(details);
+}
+function read(file){
+  if(!file||file.size>5000000||!file.size)throw Error("Choose a nonempty file up to 5 MB.");
+  return new Promise((ok,no)=>{const r=new FileReader();r.onerror=()=>no(Error("Unreadable file"));r.onload=()=>ok(r.result.split(",")[1]);r.readAsDataURL(file)});
+}
+$("example").onclick=()=>{$("question").value="Remember that I prefer short paragraphs."; $("question").focus()};
+$("document").onchange=()=>{$("filename").textContent=$("document").files[0]?.name||"";$("clear").hidden=!$("filename").textContent};
+$("clear").onclick=()=>{$("document").value="";$("document").onchange()};
+$("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
+$("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=>{
+  const text=$("question").value.trim();if(!text)return;
+  stopAudio(true);
+  const file=$("document").files[0],payload=file?{file:await read(file),filename:file.name}:{};
+  const user=node("div",(file?file.name+"\n":"")+text,"bubble mine"),reply=node("div","Aida is reading…","bubble");
+  const log=$("messages");if($("welcome"))$("welcome").hidden=true;
+  log.append(user,reply);log.scrollTop=log.scrollHeight;$("send").disabled=true;
+  try{
+    const answer=await api("chat",{text,...payload,voiceUI:true});
+    reply.textContent=typeof answer==="string"?answer:answer.text;
+    if(answer.recall)sourcePanel(reply,answer.recall);
+    if(typeof answer!=="string")showVoice(answer);
+    if($("question").value.trim()===text)$("question").value="";
+    $("clear").click();
+  }catch(err){
+    if(!connected){user.remove();reply.remove();if($("welcome"))$("welcome").hidden=false}
+    else reply.textContent="No answer received. Your draft is still available.";
+    throw err;
+  }
+  finally{$("send").disabled=!connected;log.scrollTop=log.scrollHeight}
+})};
+$("finish").onclick=()=>task(async()=>{stopAudio(true);notice("Finishing the session…");render(await api("finish"));resetChat();notice("Session ended. Check Memory for saved changes.")});
+$("newfact").onsubmit=e=>{e.preventDefault();task(async()=>{render(await api("add",{text:$("fact").value,revision:state.revision}));$("fact").value="";resetChat();notice("Saved to local memory.")})};
+$("refresh").onclick=()=>task(async()=>system(await api("doctor")));
+$("save").onclick=()=>task(async()=>{
+ if(!$("chatmodel").value||!$("reviewmodel").value)throw Error("Choose both models.");
+ system(await api("models",{chat:$("chatmodel").value,review:$("reviewmodel").value}));resetChat();notice("Models saved. Your next conversation uses these settings.");
+});
+const selection=()=>({ids:Array.from(document.querySelectorAll("#choices input:checked"),e=>e.value),revision:state.revision});
+$("preview").onclick=()=>task(async()=>{
+  previewed=selection();
+  const text=await api("preview",previewed);
+  if(JSON.stringify(previewed)!==JSON.stringify(selection()))throw Error("Selection changed. Preview again.");
+  $("previewText").textContent=text;$("previewText").hidden=false;$("download").disabled=false;
+});
+$("download").onclick=()=>task(async()=>{
+ const key=$("key").value;
+ if(key.length<12)throw Error("Use at least 12 characters. Save your passphrase separately.");
+ if(JSON.stringify(previewed)!==JSON.stringify(selection()))throw Error("Preview the current selection first.");
+ const bytes=atob(await api("export",{...previewed,key}));
+ const url=URL.createObjectURL(new Blob([Uint8Array.from(bytes,c=>c.charCodeAt(0))]));
+ const a=node("a","");a.href=url;a.download="aida-memory.aida";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);$("key").value="";
+});
+$("package").onchange=$("key").oninput=()=>{$("restore").disabled=true;$("importText").hidden=true};
+const imported=async()=>({file:await read($("package").files[0]),key:$("key").value});
+$("inspect").onclick=()=>task(async()=>{$("importText").textContent=await api("inspect",await imported());$("importText").hidden=false;$("restore").disabled=false});
+$("restore").onclick=()=>task(async()=>{
+ if(!confirm("Create a new local memory database? Your current database stays active."))return;
+ notice(await api("import",{...await imported(),name:$("profile").value,confirmed:true}));$("key").value="";$("restore").disabled=true;
+});
+async function connect(){
+  if(!token){disconnected();return}
+  connection(false,"Connecting to local Aida…");
+  try{
+    const status=await api("doctor");
+    system(status);
+    $("continuing").hidden=!status.active_session;
+    try{
+      showVoice(await api("voice",{command:"status"}));
+      $("voice").hidden=false;
+    }catch(error){
+      // Old preview processes may serve updated static files before restart.
+      if(error.message!=="Unknown operation")throw error;
+      $("voice").hidden=true;
+    }
+    connection(true);
+  }catch(error){
+    if(token){
+      connection(false,"Aida is unavailable. Check the local launcher, then retry. "+error.message);
+      $("reconnect").hidden=false;
+    }
+  }
+}
+$("reconnect").onclick=connect;
+connect();

@@ -23,6 +23,7 @@ from pathlib import Path
 
 import lancedb
 import pyarrow as pa
+import provenance as lineage
 
 from schemas import (
     ContextState, ThreadDelta, CriticEvaluation,
@@ -206,13 +207,19 @@ def load_latest() -> ContextState | None:
                              DeliberatedBelief)
         style = CognitiveStyle(**data["cognitive_style"])
         priors = PersistentPriors(**data["persistent_priors"])
-        deltas = [ThreadDelta(**d) for d in data["thread_deltas"]]
+        scope = data.get("profile_id") or lineage.stable("profile",data["session_id"])
+        if not isinstance(scope,str) or not re.fullmatch("[0-9a-f]{32}",scope):
+            raise ValueError("Invalid profile identifier")
+        duplicates = {}
+        def upgraded(raw, family):
+            return lineage.upgrade(raw, family, scope, duplicates)
+        deltas = [ThreadDelta(**upgraded(d,"thread")) for d in data["thread_deltas"]]
 
         # Persona is optional — old states predate it, so default to empty.
         persona_raw = data.get("persona") or {}
         persona_facts = []
         for f in persona_raw.get("facts", []):
-            f = dict(f)
+            f = upgraded(f,"fact")
             if isinstance(f.get("promoted_at"), str):
                 try:
                     f["promoted_at"] = datetime.fromisoformat(f["promoted_at"])
@@ -231,7 +238,7 @@ def load_latest() -> ContextState | None:
         def _belief(b):
             """Reconstruct one DeliberatedBelief, parsing datetime fields and
             tolerating old records that predate the SNR/conflict fields."""
-            b = dict(b)
+            b = upgraded(b,"belief")
             for dtf in ("formed_at", "last_seen_at", "last_challenged"):
                 if isinstance(b.get(dtf), str):
                     try:
@@ -250,8 +257,9 @@ def load_latest() -> ContextState | None:
             conflict_threshold=float(beliefs_raw.get("conflict_threshold", 0.4)),
         )
 
-        return ContextState(
+        state = ContextState(
             session_id=data["session_id"],
+            profile_id=scope,
             timestamp=datetime.fromisoformat(data["timestamp"]),
             cognitive_style=style,
             persistent_priors=priors,
@@ -259,9 +267,11 @@ def load_latest() -> ContextState | None:
             persona=persona,
             beliefs=beliefs,
         )
+        lineage.check_state(state)
+        return state
     except Exception as e:
-        logger.error(f"Failed to reconstruct ContextState: {e}")
-        return None
+        logger.error("Cannot reconstruct saved memory (%s)", type(e).__name__)
+        raise ValueError("Unreadable or conflicting memory records; refusing to start with an empty profile.") from e
 
 
 def _session_id_delete_pred(session_id: str, *, and_older_than: str | None = None) -> str:
@@ -294,6 +304,11 @@ def save_context_state(state: ContextState) -> None:
     from datetime import datetime, timezone
     db = _get_db()
     tbl = db.open_table("context_states")
+    if not state.profile_id:
+        # Even a fresh conversation in this database shares the profile scope.
+        prior = load_latest() if tbl.count_rows() else None
+        state.profile_id = prior.profile_id if prior else lineage.stable("profile",state.session_id)
+    lineage.check_state(state)
     write_ts = datetime.now(timezone.utc).isoformat()
     record = {
         "session_id": state.session_id,

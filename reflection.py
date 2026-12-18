@@ -164,6 +164,8 @@ def contradiction_pairs(state: ContextState) -> list[tuple[DeliberatedBelief, De
             continue
         seen.add(key)
         # older belief = incumbent/"existing"; newer = challenger.
+        if other.formed_at is None or b.formed_at is None:
+            continue  # chronology is unknown; do not infer a winner from load time
         first, second = ((other, b) if other.formed_at <= b.formed_at else (b, other))
         pairs.append((first, second))
     return pairs

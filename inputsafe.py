@@ -73,7 +73,11 @@ def _platform_display() -> str:
 
 def _pip_install_command(spec: str) -> str:
     import sys
-    return f"{sys.executable} -m pip install '{spec}'"
+    import shlex
+    if sys.platform == "win32":
+        exe = sys.executable.replace("'", "''")
+        return f"PowerShell: & '{exe}' -m pip install '{spec}'\n  cmd.exe: \"{sys.executable}\" -m pip install \"{spec}\""
+    return shlex.join([sys.executable, "-m", "pip", "install", spec])
 
 
 def _readline_backend() -> str | None:

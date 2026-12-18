@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from schemas import ContextState, CognitiveStyle, PersistentPriors, ThreadDelta, to_json
 import storage
 import consolidation
+import provenance as lineage
 import ui
 
 logger = logging.getLogger(__name__)
@@ -320,6 +321,38 @@ class MCM:
                 return True
         return False
 
+    def correct_persona_fact(self, index, replacement, kind, source_thread_id):
+        """Replace one fact in a single state save. Never reassign another fact's ID."""
+        from copy import deepcopy
+        if self._state is None or not 0 <= index < len(self._state.persona.facts):
+            return None, "skipped", None
+        persona = self._state.persona
+        before = persona.facts
+        removed = before[index]
+        replacement = replacement.strip()
+        key = persona._norm(replacement)
+        if not key or "[USER-ATTACHED FILE:" in replacement:
+            return None, "skipped", None
+        changed = deepcopy(before)
+        duplicate = next((f for n,f in enumerate(changed)
+                          if n != index and persona._norm(f.text) == key),None)
+        if duplicate:
+            changed.pop(index)
+            duplicate.reinforce_count += 1
+            lineage.support(duplicate,"user-correction",source_thread_id,datetime.now(timezone.utc))
+            outcome, target = "reinforced", duplicate.id
+        else:
+            changed[index] = removed.corrected(replacement,kind,source_thread_id)
+            outcome, target = "added", removed.id
+        persona.facts = changed
+        try:
+            storage.save_context_state(self._state)
+        except Exception:
+            persona.facts = before
+            raise
+        logger.info("Persona correction %s -> %s",removed.id,target)
+        return removed, outcome, target
+
     def remove_persona_fact(self, index: int) -> object | None:
         """Remove the persona fact at `index` and persist. Returns the removed
         PersonaFact (for the confirmation notice), or None if out of range.
@@ -590,8 +623,11 @@ class MCM:
             b.reinforce_count += 1
             b.last_seen_thread_id = source_thread_id
             b.last_seen_at = datetime.now(timezone.utc)
-            if synthesis.strip():
+            if synthesis.strip() and b.text != synthesis.strip():
+                lineage.revise(b,"reflection",source_thread_id,b.last_seen_at)
                 b.text = synthesis.strip()
+            else:
+                lineage.support(b,"reflection",source_thread_id,b.last_seen_at)
             b.dissent = dissent
             b.agreement = float(agreement)
             b.contested = bool(contested)

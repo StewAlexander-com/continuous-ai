@@ -1,5 +1,9 @@
 # --- Continuous-AI: runtime-generated state (never commit) ---
 .seedling_db/
+.seedling_db.lock
+.aida-profiles/
+.aida-test-db*
+*.aida
 logs/
 snapshots/
 training_data/

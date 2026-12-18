@@ -13,7 +13,7 @@ You should not have to explain the same preferences every time you start a conve
 
 [See how it works](#a-conversation-that-can-continue) · [Try it](#try-aida) · [Privacy](#what-stays-on-your-computer) · [Evidence](#what-the-tests-show) · [Website](https://www.honest-aida.ai/)
 
-**Aida is experimental.** You use it through a terminal, an app where you type commands. Getting started takes some installation and setup. Aida checks for errors.
+**Open or reopen Aida** after [one-time setup](#try-aida): double-click **Aida.command** on Mac or **Aida.cmd** on Windows. On Linux run **`bash run.sh`**. Closed the browser tab? Use the same launcher again, not a bookmark to the temporary address.
 
 ## A conversation that can continue<a name="what-aida-does"></a><a name="architecture"></a>
 
@@ -47,35 +47,31 @@ This recording shows Aida saving a fact and recalling it after a restart, using 
 
 ## Try Aida<a name="quickstart"></a><a name="platform-support"></a>
 
-You need **Python 3.11–3.13**, [Ollama](https://ollama.com/download), and a terminal. Ollama runs language models on your computer. Development happens mainly on Apple Silicon Macs. Linux and Windows are also supported. On Windows, run the shell scripts through WSL or Git Bash.
+Install **Python 3.11–3.13** and [Ollama](https://ollama.com/download), then start Ollama. Download and extract the [latest release](https://github.com/StewAlexander-com/continuous-ai/releases/latest) or clone this repository. Open a terminal in the project folder. If upgrading, close old sessions and [back up your profile](MEMORY_IDENTITY.md) first.
 
-**Before installing:** setup downloads dependencies and the configured model. The current default chat model is **`qwen3:30b-a3b`**, with **`gemma3:4b`** for background review. These models need substantial memory and storage. Speed depends on your hardware. For a smaller first run, use the [lightweight setup](docs/readme-guide.md#start-with-a-smaller-model) before running the default installer.
+| Platform | Set up once | Open or reopen every time |
+| --- | --- | --- |
+| macOS | `bash setup.sh` | Double-click **Aida.command** in Finder |
+| Windows | `.\setup.ps1` in PowerShell | Double-click **Aida.cmd** in Explorer |
+| Linux | `bash setup.sh` | `bash run.sh` |
 
-Install and start Ollama, then run these commands. The separate `ollama pull` line installs the default review model:
+Setup installs dependencies. Choose **1** for lightweight chat and review or **3** to use an installed model. Keep Ollama running for replies. For faster access, make a Finder alias or Windows shortcut to the launcher rather than moving the file.
 
-```bash
-git clone https://github.com/StewAlexander-com/continuous-ai.git
-cd continuous-ai
-bash setup.sh
-ollama pull gemma3:4b
-bash run.sh
-```
+Keep the first launcher window open. Repeating the launch opens a new tab on the same running profile; it does not restore drafts or redraw the previous conversation. If the server stopped, the launcher starts it again. If your browser does not open, copy the private address from the original launcher window. Do not share it. On Mac, `bash run.sh` also works if Finder cannot start the file.
 
 When chat opens, try these one line at a time:
 
 ```text
 Remember that I prefer short explanations with one example.
 Explain what a local AI model is.
-:help
-exit
 ```
 
-Restart with `bash run.sh` and ask Aida what preference it remembers. After exiting, run `bash run.sh forget` to list saved facts about you. Despite the name, this command only lists those facts unless you specify which one to delete. Aida may still miss a preference in its replies.
+Check **Memory** to see what was saved. Use **End session** to finish your conversation, then Ctrl+C in the first launcher window to stop the server. Prefer terminal chat? Run `bash run.sh chat` or `.\Aida.cmd chat` after stopping the browser server.
 
 <a name="commands"></a>
 
 <details>
-<summary><strong>A few useful commands</strong></summary>
+<summary><strong>Terminal chat commands</strong></summary>
 
 | In the conversation | Purpose |
 | --- | --- |
@@ -84,6 +80,7 @@ Restart with `bash run.sh` and ask Aida what preference it remembers. After exit
 | `:read ~/notes.txt` | Attach a local file you choose |
 | `:more` | Read the next section of a long attachment |
 | `:why` | Inspect saved model conclusions, when available |
+| `:recall` or `:recall last` | Check completed chats against local records. [Inspect sources and verify receipts](docs/audited-recall.md). |
 | `:theme dark` | Change the terminal appearance |
 | `exit` | End the session |
 
@@ -92,6 +89,10 @@ To correct a saved fact, tell Aida what is wrong and what it should remember ins
 </details>
 
 ## What stays on your computer<a name="configuration"></a>
+
+Open **Source & identity** on a memory to compare its original source with its latest correction.
+For a local metadata inventory, run `python bootstrap.py memory provenance --json`.
+See [Memory identity and migration](MEMORY_IDENTITY.md) before using a pre-existing profile.
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/readme-assets/local-flow-mobile.svg">

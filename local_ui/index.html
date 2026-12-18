@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aida · Local workspace</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<body><header><strong><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><path fill="#d7edac" d="M15 29V17C4 17 2 10 2 5q13 0 14 10Q17 2 30 2q0 15-12 15v12Z"/></svg>Aida</strong>
+<nav aria-label="Workspace"><button data-tab="chat" aria-current="page">Chat</button><button data-tab="memory">Memory</button><button data-tab="transfer">Transfer</button><button data-tab="system">System</button></nav><small>Local only</small></header>
+<main><aside hidden id="notice" role="status"></aside>
+<button id="reconnect" hidden>Retry connection</button>
+<section id="chat">
+<div class="bar"><span id="model">Local conversation</span>
+<div class="voiceBar">
+<button id="voice" aria-pressed="false" title="Speak eligible replies locally"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 8q4 4 0 8M19 5q7 7 0 14"/><path class="muted" d="m16 9 6 6m0-6-6 6"/></svg><span id="voiceTitle">Voice off</span></button>
+<select hidden id="voiceMode" aria-label="Speech amount"><option value="terse">Terse</option><option value="normal" selected>Normal</option><option value="chatty">Chatty</option></select>
+<button hidden id="playback">Stop</button><button id="finish">End session</button></div></div>
+<div id="voiceStatus" role="status" hidden></div>
+<p id="continuing" role="status" hidden>Your conversation is still active. Earlier messages aren’t shown in this tab. Choose End session to start fresh.</p>
+<div id="messages" aria-live="polite"><article id="welcome"><p class="label">PRIVATE WORKSPACE</p><h1>What’s on your mind?</h1><p>Ask a question, attach a document, or tell Aida what to remember.</p><button id="example">Try a memory example</button> <button data-tab="memory">See saved memory</button></article></div>
+<form id="composer"><textarea id="question" rows="3" aria-label="Message" placeholder="Message Aida…"></textarea><div class="bar"><label class="pick">Attach file<input id="document" type="file" accept=".txt,.csv,.md,.pdf,.docx,.json,.py,.log"></label><span id="filename"></span><button type="button" hidden id="clear">Remove</button><button class="primary" id="send">Send ↑</button></div></form>
+<p class="hint">Enter sends · Shift + Enter adds a line · Closed the tab? Run the same Aida launcher again.</p></section>
+<section id="memory" hidden><p class="label">YOUR RECORDS</p><h1>What Aida remembers</h1><p>Check the saved record, even when the model is offline. Editing ends the current conversation. Old backups may retain earlier values.</p>
+<form class="row" id="newfact"><input id="fact" required maxlength="1000" placeholder="I prefer short paragraphs." aria-label="New preference"><button class="primary">Save preference</button></form>
+<h2>Facts and preferences</h2><div id="facts"></div><h2>Model conclusions</h2><div id="beliefs"></div>
+<details id="inventory"><summary>Audit inventory · all record IDs</summary>
+<p>Includes archived conclusions and completed threads. Identifiers, source references and fingerprints can be sensitive. No transcript or claim text is included.</p>
+<button id="getInventory">View metadata</button> <button id="saveInventory" disabled>Save metadata JSON</button>
+<pre hidden id="inventoryText"></pre></details></section>
+<section id="transfer" hidden><p class="label">MOVE BETWEEN COMPUTERS</p><h1>Take your memory with you</h1>
+<p>Only selected active records travel. Settings, attached files, archived records and history logs stay here. Review the text before exporting.</p>
+<div id="choices"></div><button id="preview">Preview selection</button><pre id="previewText" hidden></pre>
+<label>Passphrase · at least 12 characters<input id="key" type="password" autocomplete="off"></label>
+<button id="download" class="primary" disabled>Download encrypted file</button>
+<h2>Open a transfer</h2><input id="package" type="file" accept=".aida" aria-label="Memory transfer"><button id="inspect">Inspect file</button><pre hidden id="importText"></pre>
+<label>New profile name<input id="profile" placeholder="my-laptop"></label><button id="restore" disabled>Import into new profile</button></section>
+<section id="system" hidden><div class="bar"><p class="label">LOCAL DIAGNOSTICS</p><button id="refresh">Recheck</button></div>
+<h1>System &amp; models</h1><p id="health"></p><div class="grid"><label>Chat model<select id="chatmodel"></select></label><label>Review model<select id="reviewmodel"></select></label></div>
+<button class="primary" id="save">Save models</button><dl id="diag"></dl></section>
+</main></body></html>

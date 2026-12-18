@@ -3,6 +3,7 @@
 # It creates a venv, installs deps, and verifies Ollama is reachable.
 set -euo pipefail
 cd "$(dirname "$0")"
+if [[ " $* " == *" --dry-run "* ]]; then exec .venv/bin/python bootstrap.py setup "$@"; fi
 
 echo "==> Choosing a Python interpreter (need 3.11–3.13; avoid 3.14 — no lancedb/pyarrow wheels yet)"
 PYBIN=""
@@ -34,30 +35,7 @@ else
   pip install "ollama>=0.3.0" "lancedb>=0.6.0" "pyarrow>=15.0.0" "pyyaml>=6.0" "httpx>=0.27.0"
 fi
 
-echo "==> Verifying Ollama server is up"
-if ! curl -sf http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
-  echo "!! Ollama not reachable on :11434. Start it in another terminal:  ollama serve"
-  case "$(uname -s)" in
-    Darwin) echo "   (or install the menubar app: brew install --cask ollama, then launch Ollama.app)" ;;
-    Linux)  echo "   (or install it: curl -fsSL https://ollama.com/install.sh | sh)" ;;
-    *)      echo "   (or install it from https://ollama.com/download)" ;;
-  esac
-else
-  echo "    Ollama is up."
-fi
-
-# Read the model from config.yaml so setup pulls exactly what the runtime will
-# use (single source of truth — same value run.sh reads). Avoids pulling a model
-# the user doesn't need. Falls back to llama3.2 if config can't be read.
-MODEL="$(python -c "import yaml; print((yaml.safe_load(open('config.yaml')) or {}).get('model_name','llama3.2'))" 2>/dev/null || echo llama3.2)"
-INFERENCE_BACKEND="$(python -c "import yaml; print((yaml.safe_load(open('config.yaml')) or {}).get('inference_backend','ollama'))" 2>/dev/null || echo ollama)"
-echo "==> Pulling the model from config.yaml: $MODEL"
-if [ "$INFERENCE_BACKEND" = "openai_compat" ]; then
-  echo "    (inference_backend is openai_compat — skip Ollama pull; load the model in your server UI)"
-else
-  echo "    (7-14B models are ~4-9GB; this can take a few minutes on first install.)"
-  ollama pull "$MODEL" || echo "   (pull skipped/failed — start Ollama, then: ollama pull $MODEL)"
-fi
+python bootstrap.py setup "$@"
 
 if command -v rga >/dev/null 2>&1; then
   echo "==> Optional rga (ripgrep-all) found: $(command -v rga)"
@@ -89,7 +67,9 @@ esac
 
 echo ""
 echo "==> Setup complete. Next:"
-echo "    bash run.sh                    # starts Ollama if needed, then chat"
+echo "    bash run.sh                    # open or reopen Aida in your browser"
+echo "    On Mac, double-click Aida.command. Keep Ollama running for replies."
+echo "    bash run.sh chat               # terminal chat instead"
 echo "    bash run.sh status             # sanity check (model, DB, prior threads)"
 echo "    bash run.sh smoke              # end-to-end smoke test (verifies the whole stack)"
 echo ""
@@ -97,4 +77,4 @@ echo "    That works the same from fish, zsh, bash or sh — the script names ba
 echo "    itself, so your own shell never has to be one. './run.sh' works too."
 echo ""
 echo "    Or activate the venv directly:"
-echo "    $ACTIVATE && python seedling.py chat"
+echo "    $ACTIVATE && python bootstrap.py chat"

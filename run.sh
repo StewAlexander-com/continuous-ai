@@ -8,7 +8,8 @@
 # asks your shell to interpret this file. Argument passing and quoting are the
 # caller's job and all of those shells agree on it.
 #
-# Usage:  bash run.sh                         -> start Ollama if needed, then chat
+# Usage:  bash run.sh                         -> open or reopen Aida in the browser
+#         bash run.sh chat                    -> terminal chat
 #         bash run.sh status                  -> show MCM state
 #         bash run.sh eval                    -> evaluation report
 #         bash run.sh confab-eval             -> confabulation/persistence eval (live)
@@ -16,7 +17,7 @@
 #         bash run.sh health                  -> full health check: parse + tests + honesty + smoke (PASS/FAIL)
 #         bash run.sh snapshot                -> manual snapshot
 #         bash run.sh fresh                   -> chat with no prior context
-#         bash run.sh --model qwen2.5:7b      -> chat with a one-off model (auto-pulls)
+#         bash run.sh --model qwen2.5:7b      -> browser with an installed model
 #         bash run.sh fresh --model llama3.1:8b
 #
 # The DEFAULT model is read from config.yaml (model_name) — single source of
@@ -54,98 +55,18 @@ for ((i=1; i<=$#; i++)); do
   fi
 done
 
-# Read model_name from config.yaml (single source of truth) via the venv python
-# so we don't depend on a YAML CLI tool. Fallback to llama3.2 if anything fails.
-CONFIG_MODEL="$("$PY" -c "import yaml,sys; print((yaml.safe_load(open('config.yaml')) or {}).get('model_name','llama3.2'))" 2>/dev/null || echo llama3.2)"
-INFERENCE_BACKEND="$("$PY" -c "import yaml; print((yaml.safe_load(open('config.yaml')) or {}).get('inference_backend','ollama'))" 2>/dev/null || echo ollama)"
-MODEL="${MODEL_OVERRIDE:-$CONFIG_MODEL}"
-
-say() { printf "\033[1;36m==>\033[0m %s\n" "$1"; }
-err() { printf "\033[1;31m!!\033[0m %s\n" "$1" >&2; }
-
-# 0) venv sanity
+say() { printf '==> %s\n' "$1"; }
+err() { printf '!! %s\n' "$1" >&2; }
 if [ ! -x "$PY" ]; then
-  err "No venv at $PY. Run:  bash setup.sh"
+  err "No venv at $PY. Run: bash setup.sh"
   exit 1
 fi
-
-# Determine the subcommand early. The `health` command skips this HARD Ollama
-# preamble (which exits on failure) because it must still run its STATIC checks
-# offline and SKIP the live checks cleanly when Ollama is down — it does its own
-# SOFT Ollama detection inside the dispatch below.
-CMD0="${FWD_ARGS[0]:-chat}"
-if [ "$CMD0" != "health" ] && [ "$INFERENCE_BACKEND" != "openai_compat" ]; then
-# 1) Ensure Ollama is running
-if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
-  if ! command -v ollama >/dev/null 2>&1; then
-    case "$(uname -s)" in
-      Darwin) err "ollama not installed. Install with:  brew install ollama" ;;
-      Linux)  err "ollama not installed. Install with:  curl -fsSL https://ollama.com/install.sh | sh" ;;
-      *)      err "ollama not installed. See https://ollama.com/download" ;;
-    esac
-    exit 1
-  fi
-  say "Starting Ollama server in the background..."
-  # Log to a file; detach so it survives this script.
-  nohup ollama serve >/tmp/seedling_ollama.log 2>&1 &
-  # Wait up to 30s for it to answer.
-  for i in $(seq 1 30); do
-    if curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then break; fi
-    sleep 1
-  done
-  if ! curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
-    err "Ollama did not start within 30s. See /tmp/seedling_ollama.log"
-    exit 1
-  fi
-  say "Ollama is up."
-else
-  say "Ollama already running."
+if [ "${FWD_ARGS[0]:-chat}" != "health" ] || [[ " $* " == *" --dry-run "* ]]; then
+  exec "$PY" bootstrap.py "$@"
 fi
-
-# 2) Ensure the model is available (auto-pull, with a clear size heads-up)
-if ! ollama list 2>/dev/null | grep -q "$MODEL"; then
-  say "Model '$MODEL' not found locally — pulling now (one-time download)."
-  say "    7-14B models are ~4-9GB; this can take a few minutes."
-  ollama pull "$MODEL" || { err "Pull failed for '$MODEL'. Check the name with: ollama list"; exit 1; }
-fi
-fi
-
-if [ -n "$MODEL_OVERRIDE" ]; then
-  say "Using model override: $MODEL (chat + critic, this run only)"
-elif [ "$INFERENCE_BACKEND" = "openai_compat" ]; then
-  say "Using openai_compat backend with model: $MODEL (load the model in your local server first)"
-else
-  say "Using model: $MODEL (from config.yaml)"
-fi
-
-# 3) Dispatch
-# Pass --model through so seedling.py overrides chat + critic consistently.
-# NOTE: no `exec` — we want control to return to the caller (e.g. the
-# Seedling.command launcher) so it can keep the window open afterward.
-MODEL_ARG=()
-[ -n "$MODEL_OVERRIDE" ] && MODEL_ARG=(--model "$MODEL_OVERRIDE")
-# Safe array expansion under `set -u` on macOS bash 3.2: the ${arr[@]+"..."}
-# form expands to NOTHING when the array is empty, instead of erroring.
-MA=(${MODEL_ARG[@]+"${MODEL_ARG[@]}"})
-FA=(${FWD_ARGS[@]+"${FWD_ARGS[@]}"})
-CMD="${FA[0]:-chat}"
-case "$CMD" in
-  chat)     say "Launching chat. Type one line per turn; type 'exit' to end."; "$PY" seedling.py chat ${MA[@]+"${MA[@]}"} ;;
-  fresh)    say "Launching FRESH chat (no prior context)."; "$PY" seedling.py chat --fresh ${MA[@]+"${MA[@]}"} ;;
-  status)   "$PY" seedling.py status ${MA[@]+"${MA[@]}"} ;;
-  eval)     "$PY" seedling.py eval ${MA[@]+"${MA[@]}"} ;;
-  confab-eval)
-            say "Running confabulation / persistence eval (live model: $MODEL)..."
-            MODEL_FLAG=()
-            [ -n "$MODEL_OVERRIDE" ] && MODEL_FLAG=(--model "$MODEL_OVERRIDE")
-            "$PY" eval_confabulation.py ${MODEL_FLAG[@]+"${MODEL_FLAG[@]}"} ;;
-  smoke)    say "Running end-to-end smoke test against the live model (isolated temp DB)..."
-            SMOKE_FLAG=()
-            [ -n "$MODEL_OVERRIDE" ] && SMOKE_FLAG=(--model "$MODEL_OVERRIDE")
-            "$PY" smoke_test.py ${SMOKE_FLAG[@]+"${SMOKE_FLAG[@]}"} ;;
-  bench)    say "Benchmarking responsiveness (TTFT / tok-per-sec, isolated temp DB)..."
-            "$PY" seedling.py bench ${FA[@]+"${FA[@]}"} ${MA[@]+"${MA[@]}"} ;;
-  health)
+CONFIG_MODEL="$("$PY" -c 'from bootstrap import effective; print(effective()["model_name"])')" || exit 1
+INFERENCE_BACKEND="$("$PY" -c 'from bootstrap import effective; print(effective()["inference_backend"])')" || exit 1
+MODEL="${MODEL_OVERRIDE:-$CONFIG_MODEL}"
             # One-command health check: STATIC (offline) then LIVE (needs Ollama).
             # Static checks always run; live checks SKIP cleanly (exit 0) when
             # Ollama is unreachable. Any FAIL => exit 1. Honest scope: this proves
@@ -187,44 +108,25 @@ case "$CMD" in
             for t in test_*.py; do
               [ -e "$t" ] || continue
               T_TOTAL=$((T_TOTAL+1))
-              if "$PY" "$t" >/dev/null 2>&1; then T_PASS=$((T_PASS+1)); else T_BAD="$T_BAD $t"; fi
+              opts=()
+              [ "$t" = test_gate_baseline.py ] && opts=(--focused)
+              if "$PY" "$t" ${opts[@]+"${opts[@]}"} >/dev/null 2>&1; then T_PASS=$((T_PASS+1)); else T_BAD="$T_BAD $t"; fi
             done
             if [ -n "$T_BAD" ]; then err "Failing suites:$T_BAD"; hc FAIL "Test suite ($T_PASS/$T_TOTAL suites)"
             else hc PASS "Test suite ($T_PASS/$T_TOTAL suites)"; fi
 
             # --- 2) LIVE: soft-detect Ollama; SKIP cleanly if unreachable ---
-            LIVE_OK=0
-            if curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then
-              LIVE_OK=1; say "Ollama already running."
-            elif command -v ollama >/dev/null 2>&1; then
-              say "Starting Ollama server in the background..."
-              nohup ollama serve >/tmp/seedling_ollama.log 2>&1 &
-              for i in $(seq 1 30); do
-                curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1 && break
-                sleep 1
-              done
-              if curl -sf "$OLLAMA_URL/api/tags" >/dev/null 2>&1; then LIVE_OK=1; say "Ollama is up."; fi
-            fi
-
-            if [ "$LIVE_OK" -ne 1 ]; then
-              err "Ollama not reachable — SKIPPING live checks. Start it with: ollama serve  (or install: brew install ollama)"
-              hc SKIP "Honesty gate (confab 0%) — Ollama unreachable"
-              hc SKIP "Smoke test — Ollama unreachable"
-              hc SKIP "Responsiveness bench — Ollama unreachable"
+            if [ "$INFERENCE_BACKEND" != ollama ] || ! "$PY" -c 'import bootstrap as b,sys; sys.exit(not b.available(sys.argv[1],b.installed(b.effective())))' "$MODEL" 2>/dev/null; then
+              hc SKIP "Live Ollama tests indeterminate: backend or model unavailable"
             else
-              # Auto-pull the model if missing (same as the other live commands).
-              if ! ollama list 2>/dev/null | grep -q "$MODEL"; then
-                say "Model '$MODEL' not found locally — pulling now (one-time download)."
-                ollama pull "$MODEL" || err "Pull failed for '$MODEL'."
-              fi
-              HMODEL_FLAG=()
-              [ -n "$MODEL_OVERRIDE" ] && HMODEL_FLAG=(--model "$MODEL_OVERRIDE")
+              HMODEL_FLAG=(--model "$MODEL")
 
               # Honesty gate: confabulation rate must be 0.0% / [GOOD].
               say "[live] Honesty gate: eval_confabulation.py (live model: $MODEL) ..."
               CONFAB_OUT="$("$PY" eval_confabulation.py ${HMODEL_FLAG[@]+"${HMODEL_FLAG[@]}"} 2>&1)"
+              code=$?
               printf "%s\n" "$CONFAB_OUT"
-              if printf "%s" "$CONFAB_OUT" | grep -Eq "Confabulation rate[^]]*(0\.0%|\[GOOD\])|\[GOOD\]"; then
+              if [ "$code" = 0 ] && printf "%s" "$CONFAB_OUT" | grep -Eq '^[[:space:]]*Confabulation rate[[:space:]]*:[[:space:]]*0\.0%[[:space:]]+\[GOOD\][[:space:]]*$'; then
                 hc PASS "Honesty gate (0% confabulation)"
               else
                 err "Confabulation gate not [GOOD] / 0.0% — see output above."
@@ -253,7 +155,4 @@ case "$CMD" in
             else
               err "UNHEALTHY — $H_FAIL check(s) failed; see failures above."
               exit 1
-            fi ;;
-  snapshot) "$PY" seedling.py snapshot ${MA[@]+"${MA[@]}"} ;;
-  *)        "$PY" seedling.py ${FA[@]+"${FA[@]}"} ${MA[@]+"${MA[@]}"} ;;   # forward all args (e.g. 'forget 1')
-esac
+            fi

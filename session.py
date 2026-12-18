@@ -1998,13 +1998,19 @@ class ThreadSession:
         """Prune persona fact at `index`, optionally add `replacement` (verbatim).
         Persists immediately. Returns a user-facing confirmation. Index is chosen
         by deterministic match or by the user — never by the model."""
-        removed = self.mcm.remove_persona_fact(index)
+        merged_into = None
+        correction = getattr(self.mcm,"correct_persona_fact",None)
+        if replacement and correction:
+            removed, outcome, merged_into = correction(index,replacement,kind,self.thread_id)
+        else:
+            removed = self.mcm.remove_persona_fact(index)
         parts = []
         if removed is not None:
             parts.append(f'removed "{removed.text[:60]}"')
             self._memory_notices.append(f"[memory: removed {removed.kind}]")
-        if replacement:
-            outcome = self.mcm.promote_persona_fact(replacement, kind, self.thread_id)
+        if replacement and removed is not None:
+            if not correction:
+                outcome = self.mcm.promote_persona_fact(replacement,kind,self.thread_id)
             if outcome in ("added", "evicted_then_added"):
                 parts.append(f'saved "{replacement[:60]}"')
                 self._memory_notices.append(f"[memory: saved {kind}]")
@@ -2025,7 +2031,9 @@ class ThreadSession:
             import corrigibility as C
             C.record_correction_event(
                 target="persona",
-                target_id=getattr(removed, "kind", "") if removed is not None else "",
+                target_id=removed.id,
+                note=("merged into "+merged_into if merged_into and merged_into!=removed.id else
+                      "corrected" if replacement else "removed"),
                 signal_received=True, state_changed=True,
             )
         except Exception:
@@ -2401,6 +2409,14 @@ class ThreadSession:
         turn so gated background work (critic grades, deliberation rounds)
         yields the GPU, and logs role-tagged timing (role=chat). All turn logic
         lives in _chat_inner, unchanged. Foreground is NEVER gated itself."""
+        # Read-only lookup never reaches the transcript, critic or model timing log.
+        import recall
+        scope = recall.intent(user_input)
+        if scope:
+            self._memory_notices = []
+            self._pending_correction = None
+            return "[memory: local recall]\n" + recall.text(
+                recall.report(self.mcm.current_state(),scope,_BUFFER_DIR))
         gate = getattr(self, "_fg_gate", None)   # tolerate bare test shims
         if gate is not None:
             gate.begin()

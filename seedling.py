@@ -236,6 +236,18 @@ def _dispatch_colon_command(
     missing-colon rewrite or fall through to Aida.
     """
     low = user_input.lower()
+    if low in (":recall", ":recall last"):
+        import recall
+        print(recall.text(recall.report(session.mcm.current_state(), recall.intent(low))))
+        return True
+    if low == ":provenance" or low.startswith(":provenance "):
+        import json
+        import memory_service
+        wanted=user_input[len(":provenance"):].strip()
+        records=[row for row in memory_service.inventory(session.mcm.current_state())
+                 if not wanted or row["record_id"]==wanted]
+        print(json.dumps(records,indent=2) if records else "No matching memory ID.")
+        return True
     if low in (":help", ":?"):
         _handle_help_command()
         return True
@@ -398,6 +410,8 @@ def _handle_help_command() -> None:
         "  :more              next chunk of a large attached file",
         "                     (after a bad :read path: reply  y/1  or a number)",
         "  :reflect           sleep pass: review archived beliefs + old insights",
+        "  :recall [last]     check completed chats with local source references",
+        "  :provenance [ID]   inspect stable IDs, sources and revision metadata",
         "  :why               inspect a durable belief (why / boundary / reopen-if)",
         "  :why <id>          inspect that belief; :why trajectory for cumulative steps",
         "  :belief <id>       same as :why <id>",
@@ -841,23 +855,10 @@ def _session_caution_band(session) -> int:
     return int(band) if band is not None else 0
 
 
-def _dispatch_voice_after_reply(
-    response: str,
-    session,
-    voice_prefs: dict,
-    read_state: dict,
-    *,
-    voice_speak,
-) -> None:
-    """Post-stream voice: speak immediately on the final text, then log notes.
-
-    Hardened #10: TTS dispatches before dim audit lines so audio overlaps the
-    moment the user is reading — always on the locked final response string.
-    Turn weight (light greeting vs substantive) shapes speak preference only;
-    the floor still decides hard silence.
-    """
+def route_final_voice(response, session, voice_prefs, read_state):
+    """One policy for terminal and browser; neither speaks provisional tokens."""
     if not voice_prefs.get("enabled") or response.startswith("[memory"):
-        return
+        return None, ""
     last_user = ""
     try:
         for m in reversed(getattr(session, "_messages", []) or []):
@@ -871,7 +872,7 @@ def _dispatch_voice_after_reply(
         turn_weight = _voice.classify_turn_weight(last_user)
     except Exception:
         turn_weight = "standard"
-    spoken, note = voicelayer.route(
+    return voicelayer.route(
         replcmds.strip_offers(response),
         voice_prefs,
         from_read=bool(read_state.get("text")),
@@ -880,6 +881,17 @@ def _dispatch_voice_after_reply(
         caution_band=_session_caution_band(session),
         turn_weight=turn_weight,
     )
+
+
+def _dispatch_voice_after_reply(
+    response: str,
+    session,
+    voice_prefs: dict,
+    read_state: dict,
+    *,
+    voice_speak,
+) -> None:
+    spoken, note = route_final_voice(response, session, voice_prefs, read_state)
     if spoken:
         voice_speak(spoken)
         voice_prefs["speak_count"] = voice_prefs.get("speak_count", 0) + 1
@@ -2117,7 +2129,7 @@ def cmd_chat(config: dict, fresh: bool = False) -> None:
         ui.release_canvas()
 
 
-def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
+def build_chat_session(config: dict, fresh=False, signals=False):
     """Interactive loop. Canvas apply/release is owned by cmd_chat()."""
     from mcm import MCM
     from critic import CriticInstance
@@ -2129,7 +2141,7 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
     mcm = MCM(
         adapter_version=config.get("adapter_version", 0),
         base_model=config.get("base_model", "llama3.2"),
-        install_signal_handlers=True,
+        install_signal_handlers=signals,
     )
     critic = CriticInstance(
         backend=config.get("critic_backend", "local"),
@@ -2178,6 +2190,12 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
         background_max_deferral_s=config.get("background_max_deferral_s", 120.0),
         background_num_predict=config.get("background_num_predict", 512),
     )
+    return session, mcm, llm
+
+
+def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
+    session, mcm, llm = build_chat_session(config, fresh, signals=True)
+    critic = session.critic
 
     print("\n" + "="*60)
     print("  SEEDLING — Local AI Continuity Runtime")
@@ -2626,6 +2644,9 @@ def cmd_forget(config: dict, index: int | None) -> None:
         sys.exit(1)
     removed = facts.pop(index)
     storage.save_context_state(state)
+    import corrigibility
+    corrigibility.record_correction_event(target="persona",target_id=removed.id,
+                                          signal_received=True,state_changed=True,note="forget")
     print(f"Forgotten: ({removed.kind}) {removed.text}")
 
 
