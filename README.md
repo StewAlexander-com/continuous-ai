@@ -100,6 +100,9 @@ in the installed environment. This isolated exercise does not change chat memory
 For [Phase C: read-only memory selection](PHASE_C.md), run `python review_phase_c.py`.
 Try a question, inspect the reasons for inclusion or exclusion, and replay its receipt.
 
+[Phase D: memory evaluation](PHASE_D.md) compares three ranking methods and a
+no-memory control on synthetic profiles. It does not activate any new chat behavior.
+
 <picture>
   <source media="(max-width: 600px)" srcset="docs/readme-assets/local-flow-mobile.svg">
   <img src="docs/readme-assets/local-flow.svg" alt="Default path: your messages and selected files go to Aida and a local model, with memory stored on your computer. Setup downloads require internet access. An optional Perplexity critic sends the question and answer to that external service if enabled." width="1000">

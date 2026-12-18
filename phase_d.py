@@ -257,14 +257,19 @@ def run(cases,client=None):
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--local-model",action="store_true")
+    parser.add_argument("--model",default=MODEL,choices=[MODEL,"qwen2.5:7b"],
+                        help="Qwen is a follow-up diagnostic, not the preregistered primary model.")
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
+    if args.output.exists():
+        parser.error("Choose a new output filename. Evidence is never overwritten.")
+    MODEL=args.model
     client=None
     if args.local_model:
         import ollama
         client=ollama.Client(host="http://127.0.0.1:11434",timeout=60,trust_env=False)
         if MODEL not in [m.model for m in client.list().models]:
-            parser.error("Local llama3.2:latest required; no model downloaded.")
+            parser.error("Install "+MODEL+" locally first; no model downloaded.")
     report=run(questions(),client)
     with args.output.open("x",encoding="utf-8") as out:
         json.dump(report,out,indent=2,ensure_ascii=False)
