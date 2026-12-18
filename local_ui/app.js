@@ -217,11 +217,102 @@ function render(data){
   }
   if(!$("choices").children.length)$("choices").append(node("p","No records to export. You can still open a transfer."));
 }
+let reviewSnapshot=null;
+function reviewCard(r,data){
+  const card=node("article","","card");
+  card.dataset.status=r.status;
+  const example=r.source.startsWith("simulated ")?"EXAMPLE · ":"";
+  card.append(node("p",example+r.status.toUpperCase()+" · "+r.kind.toUpperCase()+" · REV "+r.revision,"label"));
+  card.append(node("h2",r.kind==="observation"?r.source+" · "+r.id:r.scope+" / "+r.property+": "+r.value));
+  card.append(node("p",r.reason));
+  for(const group of r.supports){
+    const labels=group.map(ref=>{
+      const x=data.records.find(v=>v.ref===ref);
+      return x?x.property+": "+x.value+" ("+x.status+")":ref;
+    });
+    card.append(node("small","Support: "+labels.join(" + ")));
+  }
+  if(r.kind==="preference"&&["eligible","pending"].includes(r.status)){
+    card.append(button("Correct",async()=>{
+      const value=prompt("New value for "+r.scope+" / "+r.property,r.value);
+      if(value&&value.trim()!==r.value)await shadow({op:"correct",target:r.ref,value},data);
+    }));
+  }
+  if(r.status==="disputed"&&r.kind==="preference"){
+    card.append(button("Choose this value",async()=>{
+      if(confirm("Replace the competing preferences in this scope with this value?"))
+        await shadow({op:"resolve",target:r.ref},data);
+    }));
+  }
+  if(["pending","eligible","disputed","suspended"].includes(r.status)){
+    card.append(button("Withdraw",async()=>{
+      if(confirm("Withdraw this shadow record and suspend conclusions that lose their support? This does not erase history."))
+        await shadow({op:"withdraw",target:r.ref},data);
+    }));
+  }
+  if(r.status==="eligible"){
+    card.append(button("Propose a conclusion",async()=>{
+      const property=prompt("What would this conclusion describe?","Template");
+      if(!property)return;
+      const value=prompt("Proposed conclusion for "+r.scope+" (not a verified fact):");
+      if(value)await shadow({op:"hypothesis",scope:r.scope,property,value,supports:[[r.ref]]},data);
+    }));
+  }
+  if(r.kind==="hypothesis"&&r.status==="pending"){
+    const form=node("form","");
+    for(const [id,label] of [["reason","Why does the evidence support it?"],["alternative","What is the strongest objection?"],["reopen","What would change this conclusion?"]]){
+      const wrap=node("label",label),input=node("input","");
+      input.name=id;input.required=true;input.maxLength=500;wrap.append(input);form.append(wrap);
+    }
+    form.append(node("button","Submit human review","primary"));
+    form.onsubmit=e=>{e.preventDefault();task(()=>shadow({op:"review",target:r.ref,challenge:Object.fromEntries(new FormData(form))},data))};
+    card.append(form);
+  }
+  const detail=node("details","","lineage");
+  detail.append(node("summary","Evidence & decision"),node("pre",JSON.stringify(r,null,2)));
+  card.append(detail);
+  return card;
+}
+async function shadow(change=null,base=reviewSnapshot){
+  const fields=change?{command:{...change,profile:base.profile,version:base.version}}:{};
+  reviewSnapshot=null;
+  $("reviewStats").textContent="Checking the review ledger…";
+  $("reviewCards").replaceChildren();$("reviewOther").replaceChildren();
+  $("reviewHistory").textContent="";$("exportReview").disabled=true;
+  let data;
+  try{data=await api("shadow",fields)}
+  catch(error){$("reviewStats").textContent="No current preview. Refresh before making another decision.";throw error}
+  reviewSnapshot=data;
+  const active=data.records.filter(r=>r.kind!=="observation"&&!["duplicate","superseded","withdrawn"].includes(r.status));
+  const other=data.records.filter(r=>!active.includes(r));
+  $("reviewStats").textContent=data.eligible.length+" eligible · "+active.filter(r=>r.status==="pending").length+" awaiting review · "+active.filter(r=>["suspended","disputed"].includes(r.status)).length+" on hold";
+  $("otherCount").textContent="Unreviewed sources and prior versions ("+other.length+")";
+  for(const r of active)$("reviewCards").append(reviewCard(r,data));
+  for(const r of other)$("reviewOther").append(reviewCard(r,data));
+  $("reviewHistory").textContent=JSON.stringify(data.events,null,2);
+  $("exportReview").disabled=false;
+}
+$("reviewRefresh").onclick=()=>task(()=>shadow());
+$("preferenceForm").onsubmit=e=>{
+  e.preventDefault();
+  task(async()=>{
+    if(!reviewSnapshot)throw Error("Refresh the review first.");
+    await shadow({op:"preference",scope:$("prefScope").value,property:$("prefProperty").value,value:$("prefValue").value});
+    $("prefValue").value="";
+  });
+};
+$("exportReview").onclick=()=>{
+  if(!reviewSnapshot)return;
+  const {profile,policy,version,events}=reviewSnapshot;
+  const url=URL.createObjectURL(new Blob([JSON.stringify({profile,policy,version,events},null,2)],{type:"application/json"}));
+  const a=node("a","");a.href=url;a.download="aida-shadow-receipts.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
 function system(d){
+  $("reviewTab").hidden=!d.shadow_review;
   $("model").textContent=d.chat+" · "+d.backend;
   $("health").textContent=d.status;$("diag").replaceChildren();
   for(const [k,v] of Object.entries(d)){
-    if(["models","status"].includes(k))continue;
+    if(["models","status","shadow_review"].includes(k))continue;
     const text=k==="readers"?Object.entries(v).map(([r,ok])=>r+": "+(ok?"ready":"unavailable")).join(" · "):Array.isArray(v)?v.join("\n"):String(v);
     $("diag").append(node("dt",k.replaceAll("_"," ")),node("dd",text));
   }
@@ -239,6 +330,7 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>task(async()=>{
   document.querySelectorAll("nav button").forEach(n=>n.dataset.tab===tab?n.setAttribute("aria-current","page"):n.removeAttribute("aria-current"));
   if(tab==="memory"||tab==="transfer")render(await api("state"));
   if(tab==="system")system(await api("doctor"));
+  if(tab==="review")await shadow();
   if(tab!=="transfer")$("key").value="";
 }));
 function sourcePanel(reply,receipt){
@@ -358,6 +450,7 @@ async function connect(){
       $("voice").hidden=true;
     }
     connection(true);
+    if(status.shadow_review&&!pending)$("reviewTab").click();
   }catch(error){
     if(token){
       connection(false,"Aida is unavailable. Check the local launcher, then retry. "+error.message);

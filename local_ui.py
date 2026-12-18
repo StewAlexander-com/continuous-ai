@@ -105,8 +105,12 @@ class App:
             return self.state()
         if action == "provenance":
             return list(mem.inventory(mem.load()))
+        if action == "shadow":
+            from admission import browser_review
+            return browser_review(body)
         if action == "doctor":
-            return dict(bootstrap.diagnostics(self.cfg), active_session=self.session is not None)
+            return dict(bootstrap.diagnostics(self.cfg), active_session=self.session is not None,
+                        shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
         if action == "models":
             names = bootstrap.installed(self.cfg)
             if any(m not in names for m in (body["chat"],body["review"])):

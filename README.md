@@ -94,6 +94,9 @@ Open **Source & identity** on a memory to compare its original source with its l
 For a local metadata inventory, run `python bootstrap.py memory provenance --json`.
 See [Memory identity and migration](MEMORY_IDENTITY.md) before using a pre-existing profile.
 
+For the optional [Phase B shadow review](PHASE_B.md), use `python review_phase_b.py`
+in the installed environment. This isolated exercise does not change chat memory.
+
 <picture>
   <source media="(max-width: 600px)" srcset="docs/readme-assets/local-flow-mobile.svg">
   <img src="docs/readme-assets/local-flow.svg" alt="Default path: your messages and selected files go to Aida and a local model, with memory stored on your computer. Setup downloads require internet access. An optional Perplexity critic sends the question and answer to that external service if enabled." width="1000">

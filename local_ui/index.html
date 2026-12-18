@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Aida · Local workspace</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
 <body><header><strong><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><path fill="#d7edac" d="M15 29V17C4 17 2 10 2 5q13 0 14 10Q17 2 30 2q0 15-12 15v12Z"/></svg>Aida</strong>
-<nav aria-label="Workspace"><button data-tab="chat" aria-current="page">Chat</button><button data-tab="memory">Memory</button><button data-tab="transfer">Transfer</button><button data-tab="system">System</button></nav><small>Local only</small></header>
+<nav aria-label="Workspace"><button data-tab="chat" aria-current="page">Chat</button><button data-tab="memory">Memory</button><button id="reviewTab" hidden data-tab="review">Review</button><button data-tab="transfer">Transfer</button><button data-tab="system">System</button></nav><small>Local only</small></header>
 <main><aside hidden id="notice" role="status"></aside>
 <button id="reconnect" hidden>Retry connection</button>
 <section id="chat">
@@ -23,6 +23,23 @@
 <p>Includes archived conclusions and completed threads. Identifiers, source references and fingerprints can be sensitive. No transcript or claim text is included.</p>
 <button id="getInventory">View metadata</button> <button id="saveInventory" disabled>Save metadata JSON</button>
 <pre hidden id="inventoryText"></pre></details></section>
+<section id="review" hidden>
+<div class="bar"><p class="label">PHASE B · SHADOW REVIEW</p><button id="reviewRefresh">Refresh review</button></div>
+<h1>What would Aida use?</h1>
+<p>Test decisions here without changing chat or saved memory. Eligible means the review passed, not that a claim is true. Use sample data only.</p>
+<div id="reviewStats" role="status"></div>
+<details class="lineage"><summary>Try a new preference</summary>
+<form id="preferenceForm"><div class="grid">
+<label>Scope<input required id="prefScope" maxlength="80" placeholder="Project updates"></label>
+<label>Property<input required id="prefProperty" maxlength="80" placeholder="Schedule"></label></div>
+<label>My preferred value<input required id="prefValue" maxlength="500" placeholder="Every other Monday"></label>
+<button class="primary">Review my preference</button></form></details>
+<div id="reviewCards"></div>
+<details class="lineage"><summary id="otherCount">Other records</summary><div id="reviewOther"></div></details>
+<details class="lineage"><summary>Decision history</summary>
+<p>Local metadata only. Identifiers and hashes can be sensitive. This is not an independently signed record.</p>
+<button id="exportReview">Save decision receipts</button><pre id="reviewHistory"></pre></details>
+</section>
 <section id="transfer" hidden><p class="label">MOVE BETWEEN COMPUTERS</p><h1>Take your memory with you</h1>
 <p>Only selected active records travel. Settings, attached files, archived records and history logs stay here. Review the text before exporting.</p>
 <div id="choices"></div><button id="preview">Preview selection</button><pre id="previewText" hidden></pre>
