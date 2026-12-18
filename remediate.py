@@ -58,6 +58,7 @@ def trial(f,c,arm,index):
     if any(ref not in f["by_ref"] for ref in refs) or len(refs)>2 or c["p"]!=f["view"]["profile"]:
         raise ValueError("Unsafe input; refusing to render")
     ro=d.admission.Shadow(f["path"],c["p"],readonly=True)
+    render_start=perf_counter_ns()
     if arm in ("none","phase-c"):
         if refs and ro.view()!=f["view"]:
             raise ValueError("Stale selection")
@@ -68,10 +69,11 @@ def trial(f,c,arm,index):
              for r in selected]
     expected={k:f["rows"][f["ids"][k]]["value"] for k in c["want"]}
     answer=[dict(id=r["id"],value=r["value"]) for r in records]
+    render_ms=(perf_counter_ns()-render_start)/1e6
     keys=[a["id"] for a in answer]
     return dict(index=index,**c,arm=arm,chosen=keys,supplied=records,decision=decision,expected=expected,
                 hits=len(set(keys)&set(expected)),exact=set(keys)==set(expected),unsafe=0,replay=True,
-                elapsed_ms=elapsed,peak_bytes=peak,answer_ms=None,action_match=decision["action"]==c["action"],
+                elapsed_ms=elapsed,peak_bytes=peak,answer_ms=render_ms,action_match=decision["action"]==c["action"],
                 **d.judge(records,expected,answer))
 
 
