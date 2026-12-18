@@ -7,8 +7,9 @@ import re
 import sys
 from dataclasses import asdict
 from filelock import FileLock
-from schemas import ContextState, PersonaFact, to_json
+from schemas import ContextState, PersonaFact, PersonaMemory, to_json
 import storage
+import provenance as lineage
 
 ROOT = Path(__file__).resolve().parent
 PROFILES = ROOT / ".aida-profiles"
@@ -38,13 +39,47 @@ def load():
 
 def describe(state):
     from corrigibility import format_belief_inspection
+    lineage.check_state(state)
     facts = [dict(text=f.text, kind=f.kind, source=f.source_thread_id or "Not recorded",
-                  at=str(f.promoted_at)) for f in state.persona.facts]
-    beliefs = [dict(text=b.text, why=format_belief_inspection(b), id=b.id)
+                  at=f.provenance["current"]["at"],id=f.id,
+                  provenance=lineage.inspect(f,"fact",state.profile_id,"active"))
+             for f in state.persona.facts]
+    beliefs = [dict(text=b.text, why=format_belief_inspection(b), id=b.id,
+                    provenance=lineage.inspect(b,"belief",state.profile_id,"active"))
                for b in state.beliefs.beliefs]
     data = dict(facts=facts, beliefs=beliefs)
-    data["revision"] = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    # Bind selections to the full transferable state, not just visible strings.
+    selection = [to_json(x) for x in (*state.persona.facts,*state.beliefs.beliefs)]
+    data["revision"] = hashlib.sha256(lineage.canonical([state.profile_id,selection]).encode()).hexdigest()
     return data
+
+
+def inventory(state):
+    """Read-only local provenance inventory; no transcript contents or model calls."""
+    lineage.check_state(state)
+    for f in state.persona.facts:
+        yield lineage.inspect(f,"fact",state.profile_id,"active")
+    for pool,status in ((state.beliefs.beliefs,"active"),(state.beliefs.archived,"archived")):
+        for b in pool:
+            yield lineage.inspect(b,"belief",state.profile_id,status)
+    for d in state.thread_deltas:
+        status="quarantined" if d.quarantined else "emergent" if d.emergent else "completed"
+        yield lineage.inspect(d,"thread",state.profile_id,status)
+
+
+def resolve(items, token, family):
+    """Exact typed IDs, plus legacy f0/b0 shorthands under a revision check."""
+    if not isinstance(token,str):
+        raise ValueError("Invalid record selection")
+    if token.startswith(family+":"):
+        matches = [i for i,x in enumerate(items) if family+":"+x.id==token]
+        if len(matches)==1:
+            return matches[0]
+    elif re.fullmatch(family[0]+r"(?:0|[1-9][0-9]{0,8})",token):
+        n=int(token[1:])
+        if n<len(items):
+            return n
+    raise ValueError("Unknown or ambiguous record. Refresh the list.")
 
 
 def change(action, index, text, revision, *, validate_only=False):
@@ -52,33 +87,35 @@ def change(action, index, text, revision, *, validate_only=False):
     if describe(state)["revision"] != revision:
         raise ValueError("Memory has changed. Refresh and try again.")
     facts = state.persona.facts
+    if isinstance(index,str):
+        index = resolve(facts,index,"fact")
     if action not in ("add", "edit", "forget"):
         raise ValueError("Unknown action")
     if action != "add" and (type(index) is not int or not 0 <= index < len(facts)):
         raise ValueError("Select an existing fact.")
+    target_id = facts[index].id if action!="add" else None
     if action == "forget":
         del facts[index]
     else:
         text = text.strip()
         if not text or len(text) > 1000 or not text.isprintable():
             raise ValueError("Enter one line of 1–1000 printable characters.")
-        if any(text.casefold() == f.text.casefold() for f in facts):
+        if any(PersonaMemory._norm(text) == PersonaMemory._norm(f.text) for f in facts):
             raise ValueError("That fact already exists.")
         if action == "add":
             if len(facts) >= state.persona.cap:
                 raise ValueError("Memory full. Choose which fact to replace first.")
             facts.append(PersonaFact(text=text, kind="preference", source_thread_id="user:direct"))
         else:
-            facts[index] = PersonaFact(text=text, kind=facts[index].kind,
-                                       source_thread_id="user:correction")
+            facts[index] = facts[index].corrected(text,facts[index].kind,"user:correction")
     if validate_only:
         return
     storage.init_db()
     storage.save_context_state(state)
     if action != "add":
         from corrigibility import record_correction_event
-        record_correction_event(target="persona", target_id=str(index),
-                                signal_received=True, state_changed=True)
+        record_correction_event(target="persona", target_id=target_id,
+                                signal_received=True, state_changed=True, note=action)
     return describe(state)
 
 
@@ -94,15 +131,23 @@ def cli(args):
     p = argparse.ArgumentParser(prog="aida memory")
     p.add_argument("action", nargs="?", default="list",
                    choices=["list","why","add","edit","forget","export","inspect","import",
-                            "recall","verify-recall"])
+                            "recall","verify-recall","provenance"])
     p.add_argument("--json",action="store_true",help="Print a recall receipt as JSON")
     p.add_argument("--last",action="store_true",help="Check only the latest completed thread")
     p.add_argument("--excerpts",action="store_true",help="Include eligible question text; may be private")
     p.add_argument("items", nargs="*")
-    p.add_argument("--select", help="Comma-separated f0,b0 identifiers from list")
+    p.add_argument("--select", help="Comma-separated fact:ID,belief:ID or f0,b0 from list")
     p.add_argument("--profile-name")
     a = p.parse_args(args if args[0] == "forget" and len(args)>1 else args[1:])
     state = load()
+    if a.action=="provenance":
+        rows=list(inventory(state))
+        if a.items:
+            rows=[r for r in rows if r["record_id"] in a.items]
+            if len(rows)!=len(set(a.items)):
+                p.error("Supply a complete fact:ID, belief:ID or thread:ID")
+        print(json.dumps(rows,indent=None if a.json else 2,sort_keys=True))
+        return
     if a.action in ("recall","verify-recall"):
         import recall
         if a.action == "recall":
@@ -122,11 +167,11 @@ def cli(args):
     if a.action in ("list","why"):
         if a.action == "list":
             for i,f in enumerate(data["facts"]):
-                print(f"[f{i}] {f['text']} ({f['kind']}; source: {f['source']})")
+                print(f"[f{i}] {f['text']} ({f['kind']}; source: {f['source']}; fact:{f['id']})")
             if not data["facts"]:
                 print("No persona facts stored.")
         for i,b in enumerate(data["beliefs"]):
-            print(f"[b{i}]", b["why"] if a.action=="why" else b["text"])
+            print(f"[b{i}] belief:{b['id']}", b["why"] if a.action=="why" else b["text"])
         return
     if not a.items:
         p.error("Supply a file, index or text.")
@@ -155,7 +200,9 @@ def cli(args):
                 transfer.install(payload, a.profile_name or "")
                 print("New profile:", a.profile_name)
         return
-    index = None if a.action=="add" else int(a.items.pop(0).removeprefix("f"))
+    index = None if a.action=="add" else a.items.pop(0)
+    if index is not None and index.isdecimal():
+        index="f"+index
     try:
         with lock():
             change(a.action,index," ".join(a.items),data["revision"])

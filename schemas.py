@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import uuid
+import provenance as lineage
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Literal
@@ -130,8 +131,11 @@ class ThreadDelta:
     # neutralise a confabulated insight without deleting it ('archive not
     # delete'). Defaults False so every existing record loads unchanged.
     quarantined: bool = False
+    provenance: dict = field(default_factory=dict)
 
     def __post_init__(self):
+        if not self.provenance:
+            self.provenance = lineage.start("model-summary", self.thread_id, self.timestamp)
         assert 0.0 <= self.coherence_score <= 1.0, "coherence_score must be in [0, 1]"
         assert -1.0 <= self.weight_adjustment_signal <= 1.0, "weight_adjustment_signal must be in [-1, 1]"
 
@@ -155,6 +159,19 @@ class PersonaFact:
     source_thread_id: str = ""
     promoted_at: datetime = field(default_factory=_now)
     reinforce_count: int = 1
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    provenance: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.provenance:
+            self.provenance = lineage.start(lineage.fact_kind(self.source_thread_id),
+                                            self.source_thread_id, self.promoted_at)
+
+    def corrected(self, text, kind, ref):
+        new = PersonaFact(text=text, kind=kind, source_thread_id=ref,
+                          id=self.id, provenance=self.provenance)
+        lineage.revise(new, "user-correction", ref, new.promoted_at)
+        return new
 
 
 @dataclass
@@ -170,8 +187,9 @@ class PersonaMemory:
 
     @staticmethod
     def _norm(s: str) -> str:
-        import re
-        return re.sub(r"[^a-z0-9 ]", "", s.lower()).strip()
+        # Do not collapse C++, C#, C or distinct non-ASCII statements.
+        import unicodedata
+        return unicodedata.normalize("NFC",s.strip()).casefold()
 
     def add_or_reinforce(self, text: str, kind: str, source_thread_id: str) -> str:
         """Add a new fact, or reinforce an existing one with identical normalized
@@ -183,13 +201,14 @@ class PersonaMemory:
         for f in self.facts:
             if self._norm(f.text) == key:
                 f.reinforce_count += 1
+                lineage.support(f,lineage.fact_kind(source_thread_id),source_thread_id,_now())
                 return "reinforced"
         self.facts.append(PersonaFact(
             text=text, kind=kind, source_thread_id=source_thread_id,
         ))
         if len(self.facts) > self.cap:
             # evict lowest reinforce_count, then oldest
-            self.facts.sort(key=lambda f: (f.reinforce_count, f.promoted_at))
+            self.facts.sort(key=lambda f: (f.reinforce_count, f.promoted_at or datetime.min.replace(tzinfo=timezone.utc)))
             self.facts.pop(0)
             return "evicted_then_added"
         return "added"
@@ -251,7 +270,7 @@ class DeliberatedBelief:
     archived: bool = False             # quarantined: not injected, but retained
     archived_reason: str = ""          # "low_signal" | "lost_conflict:<text>" | ""
     # --- per-record salience (Feature 1) -- additive, defaults keep old data valid
-    id: str = field(default_factory=lambda: __import__("uuid").uuid4().hex[:12])
+    id: str = field(default_factory=lambda: uuid.uuid4().hex)
     kind: str = "belief"               # value|commitment|principle|preference|insight|episode_summary|belief
     salience: float = -1.0             # <0 sentinel => derive from kind at first use
     source: str = "deliberation"       # "deliberation" | "inferred" (live [REMEMBER])
@@ -280,6 +299,12 @@ class DeliberatedBelief:
     trajectory: str = ""
     last_challenged: datetime | None = None
     optionality: dict | None = None
+    provenance: dict = field(default_factory=dict)
+
+    def __post_init__(self):
+        if not self.provenance:
+            self.provenance = lineage.start(lineage.belief_kind(self.source),
+                                            self.source_thread_id, self.formed_at)
 
     def apply_envelope(self, envelope: dict | None) -> None:
         """Merge optional envelope fields. Empty incoming values do not wipe
@@ -443,7 +468,7 @@ class BeliefMemory:
         now = _dt.now(_tz.utc)
         # A re-derived belief may already be sitting in quarantine -> REVIVE it
         # (nothing is ever truly lost; signal can come back).
-        if self.revive_if_present(text, source_thread_id):
+        if self.revive_if_present(text, source_thread_id, source):
             return "revived"
         # CONFLICT FIRST: if this belief contradicts an active one (same subject,
         # opposite polarity), do NOT silently merge it as agreement -- the token
@@ -468,6 +493,10 @@ class BeliefMemory:
             b.reinforce_count += 1
             b.last_seen_thread_id = source_thread_id
             b.last_seen_at = now
+            if agreement < b.agreement and text != b.text:
+                lineage.revise(b,lineage.belief_kind(source),source_thread_id,now)
+            else:
+                lineage.support(b,lineage.belief_kind(source),source_thread_id,now)
             if agreement < b.agreement:   # keep the more informative framing
                 b.text, b.dissent = text, dissent
                 b.agreement, b.contested = agreement, contested
@@ -519,7 +548,7 @@ class BeliefMemory:
                     return True
         return False
 
-    def revive_if_present(self, text: str, source_thread_id: str) -> bool:
+    def revive_if_present(self, text: str, source_thread_id: str, source="unknown") -> bool:
         """If `text` matches an ARCHIVED belief, bring it back to active with a
         reinforcement bump. Returns True if a revival happened. This is what makes
         pruning safe: re-earning a quarantined belief restores it."""
@@ -535,6 +564,7 @@ class BeliefMemory:
                 b.reinforce_count += 1
                 b.last_seen_thread_id = source_thread_id
                 b.last_seen_at = _dt.now(_tz.utc)
+                lineage.support(b,lineage.belief_kind(source),source_thread_id,b.last_seen_at)
                 self.archived.pop(i)
                 self.beliefs.append(b)
                 return True
@@ -599,6 +629,10 @@ class BeliefMemory:
             self._archive(drop, "lost_conflict:%s" % winner_text[:80])
         # Refresh the surviving belief to the (possibly revised) winner text.
         if keep is not None:
+            if keep.text != winner_text:
+                lineage.revise(keep,"conflict-resolution",source_thread_id,now)
+            else:
+                lineage.support(keep,"conflict-resolution",source_thread_id,now)
             keep.text = winner_text
             keep.dissent = winner_dissent
             keep.agreement = winner_agreement
@@ -776,11 +810,10 @@ class BeliefMemory:
         q = (rid or "").strip().lower()
         if not q:
             return None
-        for pool in (self.beliefs, self.archived):
-            for b in pool:
-                if (b.id or "").lower() == q or (b.id or "").lower().startswith(q):
-                    return b
-        return None
+        matches=[b for b in self.beliefs+self.archived if b.id.lower().startswith(q)]
+        exact=[b for b in matches if b.id.lower()==q]
+        candidates=exact or matches
+        return candidates[0] if len(candidates)==1 else None
 
     def find(self, query: str = ""):
         """Best matching durable belief for inspection.
@@ -867,6 +900,7 @@ class ContextState:
     thread_deltas: list[ThreadDelta] = field(default_factory=list)
     persona: "PersonaMemory" = field(default_factory=lambda: PersonaMemory())
     beliefs: "BeliefMemory" = field(default_factory=lambda: BeliefMemory())
+    profile_id: str = ""
 
     def latest_delta(self) -> ThreadDelta | None:
         """Return the most recent ThreadDelta, or None if no threads yet."""

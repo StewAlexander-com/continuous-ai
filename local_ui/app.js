@@ -145,8 +145,49 @@ function resetChat(){
   $("messages").replaceChildren($("welcome")||node("p","Ready for a new conversation.","hint"));
   $("messages").firstChild.hidden=false;
 }
+function sourceIdentity(record){
+  const p=record.provenance;
+  const details=node("details","","lineage");
+  details.append(node("summary","Source & identity · Revision "+p.revision));
+  const rows=node("dl","");
+  function row(label,value){
+    rows.append(node("dt",label),node("dd",value||"Not recorded"));
+  }
+  function event(label,e){
+    if(!e)return;
+    row(label,e.kind.replaceAll("-"," ")+" · "+(e.ref||"No reference"));
+    row(label+" time",e.at);
+  }
+  row("Memory ID",p.record_id);
+  row("Profile ID",p.profile_id);
+  row("State",p.status+" · "+p.source_status);
+  event("Origin",p.origin);
+  if(p.revision>1)event("Latest revision",p.current);
+  event("Last support",p.last_support);
+  if(p.recorded_source)row("Original source label",p.recorded_source);
+  row("Text SHA-256",p.claim_sha256);
+  details.append(rows);
+  if(p.legacy)details.append(node("small","Legacy record. Revision counting begins at migration; earlier changes are unknown."));
+  if(p.imported)details.append(node("small","Imported metadata. Original evidence may not be available here."));
+  details.append(node("small","Attribution describes where a record came from. It does not verify its truth or establish review."));
+  return details;
+}
+let auditRows=null;
+$("getInventory").onclick=()=>task(async()=>{
+  auditRows=await api("provenance");
+  $("inventoryText").textContent=JSON.stringify(auditRows,null,2);
+  $("inventoryText").hidden=false;
+  $("saveInventory").disabled=false;
+});
+$("saveInventory").onclick=()=>{
+  if(!auditRows)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(auditRows,null,2)],{type:"application/json"}));
+  const a=node("a","");a.href=url;a.download="aida-memory-metadata.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
 function render(data){
   state=data;
+  auditRows=null;$("inventoryText").textContent="";$("inventoryText").hidden=true;
+  $("saveInventory").disabled=true;
   $("facts").replaceChildren();$("beliefs").replaceChildren();$("choices").replaceChildren();
   $("download").disabled=true;$("previewText").hidden=true;
   for(const kind of ["facts","beliefs"]){
@@ -158,16 +199,17 @@ function render(data){
         card.append(button("Correct",async()=>{
           const text=prompt("Replace this saved fact with:",f.text);
           if(!text||text===f.text)return;
-          render(await api("edit",{index:i,text,revision:data.revision}));resetChat();notice("Saved correction. The previous chat has ended.");
+          render(await api("edit",{record_id:f.provenance?.record_id,index:i,text,revision:data.revision}));resetChat();notice("Saved correction. The previous chat has ended.");
         }),button("Forget",async()=>{
           if(!confirm("Remove this active fact? Old snapshots may still contain it."))return;
-          render(await api("forget",{index:i,revision:data.revision}));resetChat();notice("Removed from active facts.");
+          render(await api("forget",{record_id:f.provenance?.record_id,index:i,revision:data.revision}));resetChat();notice("Removed from active facts.");
         }));
       }else{
         const d=node("details","");d.append(node("summary","Why Aida holds this"),node("pre",f.why));card.append(d);
       }
+      if(f.provenance)card.append(sourceIdentity(f));
       $(kind).append(card);
-      const box=node("input","");box.type="checkbox";box.value=kind[0]+i;
+      const box=node("input","");box.type="checkbox";box.value=f.provenance?.record_id||kind[0]+i;
       box.onchange=()=>{$("download").disabled=true;$("previewText").hidden=true};
       const label=node("label","");label.append(box," "+f.text);$("choices").append(label);
     });

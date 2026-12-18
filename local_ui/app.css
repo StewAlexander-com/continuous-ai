@@ -31,6 +31,11 @@ summary{color:var(--mint)}
 .recall button{margin:4px 8px 4px 0}
 .verification{color:var(--gold);margin:8px 0}
 .reveal{display:block;color:var(--mint);margin-top:14px}
+.lineage,#inventory{margin-top:14px;padding-top:12px;border-top:1px solid #496270}
+.lineage summary,#inventory summary{font-size:15px;font-weight:600;color:#86cfff}
+.lineage dl{font-size:14px;grid-template-columns:minmax(100px,1fr) 2fr;padding:0;border:none}
+.lineage dd{font:13px/1.5 ui-monospace,monospace}
+.lineage small{margin-top:8px}
 dt{color:var(--gold)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Arial,Helvetica,sans-serif}

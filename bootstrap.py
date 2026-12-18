@@ -160,7 +160,7 @@ def main(argv):
         storage._DB_PATH = selected
     cmd = rest[0] if rest else "chat"
     if cmd in ("help","--help","-h") and not args.dry_run:
-        print("Aida: chat | web | setup | doctor | status | memory [list|why|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
+        print("Aida: chat | web | setup | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
         print("Use --profile NAME for a separate imported memory database. Run memory -h for options.")
         return
     if cmd in ("memory", "status", "snapshot", "forget") and not args.dry_run:

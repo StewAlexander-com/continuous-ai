@@ -101,6 +101,8 @@ class App:
             return self.audio(body.get("clip"))
         if action == "state":
             return self.state()
+        if action == "provenance":
+            return list(mem.inventory(mem.load()))
         if action == "doctor":
             return bootstrap.diagnostics(self.cfg)
         if action == "models":
@@ -115,7 +117,7 @@ class App:
             self.finish()
             return self.state()
         if action in ("add","edit","forget"):
-            args = (action,body.get("index"),body.get("text",""),body["revision"])
+            args = (action,body.get("record_id",body.get("index")),body.get("text",""),body["revision"])
             if self.session:
                 mem.change(*args,validate_only=True)
                 self.finish()

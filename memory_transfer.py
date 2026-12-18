@@ -11,6 +11,7 @@ from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
 from schemas import PersonaFact, DeliberatedBelief, ContextState, to_json
 import memory_service as memory
+import provenance as lineage
 
 MAGIC = b"AIDA1\n"
 LIMIT = 2_000_000
@@ -24,25 +25,22 @@ def select(state, ids, revision):
         raise ValueError("Selection changed; refresh before exporting.")
     if not ids or len(set(ids)) != len(ids):
         raise ValueError("Choose one or more distinct records.")
-    records = {"version":1, "facts":[], "beliefs":[]}
+    records = {"version":2, "facts":[], "beliefs":[]}
     for token in ids:
-        if not isinstance(token, str) or len(token)<2 or token[0] not in "fb" or not token[1:].isdigit():
+        if not isinstance(token, str) or len(token)<2 or token[0] not in "fb":
             raise ValueError("Invalid record selection")
         name, keys, source = (("facts",FACT,state.persona.facts) if token[0]=="f"
                               else ("beliefs",BELIEF,state.beliefs.beliefs))
-        i = int(token[1:])
-        if token[1:] != str(i):
-            raise ValueError("Use canonical record identifiers.")
-        if i >= len(source):
-            raise ValueError("Selection out of range")
+        i = memory.resolve(source,token,name[:-1])
         obj = json.loads(to_json(source[i]))
-        records[name].append({k:obj[k] for k in keys})
+        records[name].append({k:obj[k] for k in (*keys,"id","provenance")})
     validate(records)
     return records
 
 
 def validate(data):
-    if not isinstance(data,dict) or set(data)!={"version","facts","beliefs"} or data["version"]!=1:
+    if (not isinstance(data,dict) or set(data)!={"version","facts","beliefs"}
+            or type(data["version"]) is not int or data["version"] not in (1,2)):
         raise ValueError("Unsupported transfer format")
     state = ContextState()
     for name,keys,cls,items,cap in [
@@ -51,14 +49,26 @@ def validate(data):
         if not isinstance(data[name],list) or len(data[name])>cap:
             raise ValueError("Invalid record count")
         for rec in data[name]:
-            if not isinstance(rec,dict) or set(rec)!=set(keys):
+            expected=set(keys)
+            if data["version"]==2:
+                expected.update(("id","provenance"))
+            if not isinstance(rec,dict) or set(rec)!=expected:
                 raise ValueError("Unrecognized record fields")
             obj = dict(rec)
+            if "provenance" in obj:
+                lineage.check(obj["provenance"])
             for k,v in rec.items():
-                if k in ("formed_at","last_seen_at","last_challenged","promoted_at"):
+                if k=="provenance":
+                    obj[k]=dict(v,imported=True)
+                elif k=="id":
+                    if not isinstance(v,str) or not lineage.ID.fullmatch(v):
+                        raise ValueError("Invalid transfer identity")
+                elif k in ("formed_at","last_seen_at","last_challenged","promoted_at"):
                     if v is None and k=="last_challenged":
                         continue
-                    if not isinstance(v,str):
+                    if v is None and obj.get("provenance",{}).get("legacy"):
+                        continue
+                    if not isinstance(v,str) or not lineage.iso(v):
                         raise ValueError("Invalid timestamp")
                     obj[k] = datetime.fromisoformat(v)
                 elif k=="disconfirmers":
@@ -80,11 +90,18 @@ def validate(data):
             if name == "facts":
                 if len(obj["text"]) > 1000 or not obj["text"].isprintable():
                     raise ValueError("Invalid fact text")
-                if any(f.text.casefold() == obj["text"].casefold() for f in items):
+                if any(memory.PersonaMemory._norm(f.text) == memory.PersonaMemory._norm(obj["text"]) for f in items):
                     raise ValueError("Duplicate fact")
             elif any(b.id == obj["id"] for b in items):
                 raise ValueError("Duplicate belief")
+            if data["version"]==1:
+                ref=obj.get("source_thread_id")
+                obj["provenance"]=dict(lineage.start("legacy" if ref else "unknown",ref,
+                    obj.get("promoted_at") or obj.get("formed_at"),legacy=True),imported=True)
+                if name=="facts":
+                    obj["id"]=lineage.stable("v1-transfer",rec)
             items.append(cls(**obj))
+    lineage.check_state(state)
     if not state.persona.facts and not state.beliefs.beliefs:
         raise ValueError("Empty selection")
     return state

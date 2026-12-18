@@ -240,6 +240,14 @@ def _dispatch_colon_command(
         import recall
         print(recall.text(recall.report(session.mcm.current_state(), recall.intent(low))))
         return True
+    if low == ":provenance" or low.startswith(":provenance "):
+        import json
+        import memory_service
+        wanted=user_input[len(":provenance"):].strip()
+        records=[row for row in memory_service.inventory(session.mcm.current_state())
+                 if not wanted or row["record_id"]==wanted]
+        print(json.dumps(records,indent=2) if records else "No matching memory ID.")
+        return True
     if low in (":help", ":?"):
         _handle_help_command()
         return True
@@ -403,6 +411,7 @@ def _handle_help_command() -> None:
         "                     (after a bad :read path: reply  y/1  or a number)",
         "  :reflect           sleep pass: review archived beliefs + old insights",
         "  :recall [last]     check completed chats with local source references",
+        "  :provenance [ID]   inspect stable IDs, sources and revision metadata",
         "  :why               inspect a durable belief (why / boundary / reopen-if)",
         "  :why <id>          inspect that belief; :why trajectory for cumulative steps",
         "  :belief <id>       same as :why <id>",
@@ -2635,6 +2644,9 @@ def cmd_forget(config: dict, index: int | None) -> None:
         sys.exit(1)
     removed = facts.pop(index)
     storage.save_context_state(state)
+    import corrigibility
+    corrigibility.record_correction_event(target="persona",target_id=removed.id,
+                                          signal_received=True,state_changed=True,note="forget")
     print(f"Forgotten: ({removed.kind}) {removed.text}")
 
 
