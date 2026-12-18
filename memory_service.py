@@ -93,12 +93,31 @@ def cli(args):
         return
     p = argparse.ArgumentParser(prog="aida memory")
     p.add_argument("action", nargs="?", default="list",
-                   choices=["list","why","add","edit","forget","export","inspect","import"])
+                   choices=["list","why","add","edit","forget","export","inspect","import",
+                            "recall","verify-recall"])
+    p.add_argument("--json",action="store_true",help="Print a recall receipt as JSON")
+    p.add_argument("--last",action="store_true",help="Check only the latest completed thread")
+    p.add_argument("--excerpts",action="store_true",help="Include eligible question text; may be private")
     p.add_argument("items", nargs="*")
     p.add_argument("--select", help="Comma-separated f0,b0 identifiers from list")
     p.add_argument("--profile-name")
     a = p.parse_args(args if args[0] == "forget" and len(args)>1 else args[1:])
     state = load()
+    if a.action in ("recall","verify-recall"):
+        import recall
+        if a.action == "recall":
+            receipt = recall.report(state, "last" if a.last else "recent", excerpts=a.excerpts)
+            print(json.dumps(receipt,sort_keys=True) if a.json else recall.text(receipt))
+            return
+        if len(a.items) != 1:
+            p.error("Provide one saved recall JSON file")
+        with Path(a.items[0]).expanduser().open("rb") as file:
+            raw = file.read(131073)
+        if len(raw)>131072:
+            raise ValueError("Receipt too large")
+        result = recall.verify(json.loads(raw),state)
+        print("Recall check:",result)
+        return {"match":0,"invalid":1,"changed":2,"unsupported":2}[result]
     data = describe(state)
     if a.action in ("list","why"):
         if a.action == "list":

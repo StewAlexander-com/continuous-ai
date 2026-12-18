@@ -198,6 +198,49 @@ document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>task(async()=>{
   if(tab==="system")system(await api("doctor"));
   if(tab!=="transfer")$("key").value="";
 }));
+function sourcePanel(reply,receipt){
+  if(!receipt.excerpts&&receipt.sources.some(s=>s.claim.startsWith("You asked"))){
+    const reveal=button("Show excerpts",async()=>{
+      const next=await api("recall_excerpts",{receipt});
+      reply.textContent=next.answer;
+      sourcePanel(reply,next);
+    });
+    reveal.className="reveal";
+    reply.append(reveal,node("small","May show personal text from earlier questions.","hint"));
+  }
+  const details=node("details","","recall");
+  details.append(node("summary","Check sources · "+receipt.sources.length+" references"));
+  details.append(node("p","Local records only · No model used. Considered "+receipt.considered+
+    " of "+receipt.completed+" completed threads. Times mark the end of a thread, not individual messages."));
+  receipt.sources.forEach((s,i)=>{
+    const row=node("div","","source");
+    row.append(node("b","["+(i+1)+"] "+s.claim),node("div",s.thread_end),
+      node("code",s.source),node("code","SHA-256 "+s.sha256));
+    details.append(row);
+  });
+  for(const [reason,n] of Object.entries(receipt.omissions)){
+    details.append(node("div",reason+" · "+n));
+  }
+  details.append(node("p","The check compares these records with the current local files. It cannot prove who wrote them. The JSON includes the excerpts and record IDs shown here."));
+  const result=node("div","","verification");
+  result.setAttribute("role","status");
+  details.append(button("Recheck records",async()=>{
+    result.textContent="Checking…";
+    const verdict=await api("verify_recall",{receipt});
+    result.textContent=({
+      match:"Match: this report is reproducible from the current local records.",
+      changed:"Records or coverage changed. Ask again for an updated report.",
+      invalid:"This report does not match its fingerprint.",
+      unsupported:"This report version is not supported."
+    })[verdict]||"Unable to verify.";
+  }),button("Save audit JSON",()=>{
+    const url=URL.createObjectURL(new Blob([JSON.stringify(receipt,null,2)],{type:"application/json"}));
+    const a=node("a","");a.href=url;a.download="aida-recall-"+receipt.fingerprint.slice(0,12)+".json";
+    a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  }),result);
+  details.append(node("code",receipt.version+" · Report SHA-256 "+receipt.fingerprint));
+  reply.append(details);
+}
 function read(file){
   if(!file||file.size>5000000||!file.size)throw Error("Choose a nonempty file up to 5 MB.");
   return new Promise((ok,no)=>{const r=new FileReader();r.onerror=()=>no(Error("Unreadable file"));r.onload=()=>ok(r.result.split(",")[1]);r.readAsDataURL(file)});
@@ -216,6 +259,7 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
   try{
     const answer=await api("chat",{text,...payload,voiceUI:true});
     reply.textContent=typeof answer==="string"?answer:answer.text;
+    if(answer.recall)sourcePanel(reply,answer.recall);
     if(typeof answer!=="string")showVoice(answer);
     if($("question").value.trim()===text)$("question").value="";
     $("clear").click();

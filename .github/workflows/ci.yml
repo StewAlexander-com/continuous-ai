@@ -49,6 +49,9 @@ jobs:
       - name: Native desktop and portable memory checks
         run: python test_desktop_paths.py
 
+      - name: Verify evidence-backed recall without inference
+        run: python test_recall.py
+
       - name: Local browser speech policy (no model or audio device required)
         run: python test_browser_voice.py
 

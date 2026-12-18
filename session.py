@@ -2401,6 +2401,14 @@ class ThreadSession:
         turn so gated background work (critic grades, deliberation rounds)
         yields the GPU, and logs role-tagged timing (role=chat). All turn logic
         lives in _chat_inner, unchanged. Foreground is NEVER gated itself."""
+        # Read-only lookup never reaches the transcript, critic or model timing log.
+        import recall
+        scope = recall.intent(user_input)
+        if scope:
+            self._memory_notices = []
+            self._pending_correction = None
+            return "[memory: local recall]\n" + recall.text(
+                recall.report(self.mcm.current_state(),scope,_BUFFER_DIR))
         gate = getattr(self, "_fg_gate", None)   # tolerate bare test shims
         if gate is not None:
             gate.begin()

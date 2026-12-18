@@ -84,6 +84,7 @@ Restart with `bash run.sh` and ask Aida what preference it remembers. After exit
 | `:read ~/notes.txt` | Attach a local file you choose |
 | `:more` | Read the next section of a long attachment |
 | `:why` | Inspect saved model conclusions, when available |
+| `:recall` or `:recall last` | Check completed chats against local records. [Inspect sources and verify receipts](docs/audited-recall.md). |
 | `:theme dark` | Change the terminal appearance |
 | `exit` | End the session |
 

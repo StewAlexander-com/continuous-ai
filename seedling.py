@@ -236,6 +236,10 @@ def _dispatch_colon_command(
     missing-colon rewrite or fall through to Aida.
     """
     low = user_input.lower()
+    if low in (":recall", ":recall last"):
+        import recall
+        print(recall.text(recall.report(session.mcm.current_state(), recall.intent(low))))
+        return True
     if low in (":help", ":?"):
         _handle_help_command()
         return True
@@ -398,6 +402,7 @@ def _handle_help_command() -> None:
         "  :more              next chunk of a large attached file",
         "                     (after a bad :read path: reply  y/1  or a number)",
         "  :reflect           sleep pass: review archived beliefs + old insights",
+        "  :recall [last]     check completed chats with local source references",
         "  :why               inspect a durable belief (why / boundary / reopen-if)",
         "  :why <id>          inspect that belief; :why trajectory for cumulative steps",
         "  :belief <id>       same as :why <id>",

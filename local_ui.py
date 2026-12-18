@@ -14,6 +14,7 @@ import bootstrap
 import memory_service as mem
 import memory_transfer as transfer
 import voicelayer as voice
+import recall
 
 
 class App:
@@ -85,6 +86,13 @@ class App:
 
     def call(self, body):
         action = body["action"]
+        if action == "verify_recall":
+            return recall.verify(body["receipt"],mem.load())
+        if action == "recall_excerpts":
+            state = mem.load()
+            if recall.verify(body["receipt"],state) != "match":
+                raise ValueError("Records changed. Ask again before opening excerpts.")
+            return recall.report(state,body["receipt"]["scope"],excerpts=True)
         if action == "voice":
             if body["command"] == "status":
                 return dict(enabled=self.prefs["enabled"], mode=self.prefs["verbosity"], clip=None)
@@ -134,6 +142,14 @@ class App:
             if not text:
                 raise ValueError("Enter a question.")
             self.utterance = None
+            scope = recall.intent(text) if not body.get("file") else None
+            if scope:
+                # No chat session, model, transcript write or speech for a source check.
+                receipt = recall.report(mem.load(),scope)
+                if not body.get("voiceUI"):
+                    return recall.text(receipt)
+                return dict(self.voice_result(receipt["answer"],note="Local records · Text only"),
+                            recall=receipt)
             if body.get("voiceUI") and not body.get("file"):
                 low = text.lower()
                 intent = voice.detect_voice_intent(text)

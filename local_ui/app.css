@@ -24,6 +24,13 @@
 #composer:focus-within{border-color:#67d3ff}
 #composer textarea:focus{outline:none}
 summary{color:var(--mint)}
+.recall{margin-top:14px;border-top:1px solid var(--line);padding:12px 0;font-size:15px;white-space:normal}
+.recall summary{color:#86cfff;font-weight:600}
+.recall .source{background:var(--panel);border-radius:10px;padding:12px;margin:10px 0}
+.recall code{display:block;overflow-wrap:anywhere;font-size:13px;color:var(--muted);margin-top:6px}
+.recall button{margin:4px 8px 4px 0}
+.verification{color:var(--gold);margin:8px 0}
+.reveal{display:block;color:var(--mint);margin-top:14px}
 dt{color:var(--gold)}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Arial,Helvetica,sans-serif}
