@@ -3,10 +3,11 @@ import os
 from pathlib import Path
 
 
-def start():
+def start(*, selection=False):
     os.umask(0o077)
     root = Path(__file__).resolve().parent
-    path = root/".aida-test-db-phase-b-demo"
+    path = root/(".aida-test-db-phase-c-demo" if selection else ".aida-test-db-phase-b-demo")
+    os.environ["AIDA_SELECTION_PREVIEW"]="1" if selection else "0"
     os.environ.update(SEEDLING_DB_PATH=str(path),AIDA_SHADOW_REVIEW="1")
     import bootstrap
     import memory_service
@@ -45,7 +46,7 @@ def start():
                        value="Prepare a draft on Sunday",supports=[[reports]])
     except Timeout:
         pass  # bootstrap will ask the existing server to open another tab
-    print("Phase B • separate sample profile • review decisions never enter chat.")
+    print("Phase C" if selection else "Phase B", "• separate sample profile • review decisions never enter chat.")
     return bootstrap.main(["web","--model","llama3.2:latest"])
 
 

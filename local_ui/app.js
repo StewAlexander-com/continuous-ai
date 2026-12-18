@@ -218,6 +218,80 @@ function render(data){
   if(!$("choices").children.length)$("choices").append(node("p","No records to export. You can still open a transfer."));
 }
 let reviewSnapshot=null;
+let lastLookup=null;
+function clearLookup(){
+  lastLookup=null;
+  $("lookupResult").replaceChildren();
+  $("lookupTools").hidden=true;
+  $("lookupWhy").replaceChildren();
+  $("lookupReceipt").textContent="";
+  $("lookupVerdict").textContent="";
+}
+function loadOptions(data){
+  const scopes=[...new Set(data.records.filter(r=>r.kind!=="observation").map(r=>r.scope))].sort();
+  $("lookupScope").replaceChildren(new Option("All scopes",""),...scopes.map(s=>new Option(s,s)));
+  const times=data.events.filter(e=>e.status==="eligible").reverse();
+  $("lookupTime").replaceChildren(new Option("Current",""),...times.map(e=>
+    new Option("Event "+e.seq+" · "+new Date(e.at).toLocaleString(),e.at)));
+}
+function displaySelection(data){
+  const r=data.receipt, result=$("lookupResult");
+  const titles={"selected":"Relevant records","historical selection":"Historical records only",
+    "memory disabled":"No lookup requested","clarify scope":"Which scope did you mean?",
+    "no relevant memory":"No relevant reviewed memory","historical time required":"Choose a past review time",
+    "profile denied":"Profile unavailable"};
+  result.append(node("h2",titles[r.outcome]||r.outcome));
+  if(r.outcome==="clarify scope")result.append(node("p","Choose a scope or name the records you want to compare."));
+  if(r.outcome==="historical time required")result.append(node("p","Choose a recorded event. This shows what had passed review then, not when it was true."));
+  if(r.outcome==="memory disabled")result.append(node("p","No records searched. This preview cannot delete or change memory."));
+  for(const m of data.matches){
+    result.append(node("p",m.scope+" / "+m.property+": "+m.value));
+    result.append(node("small",(m.kind==="hypothesis"?"Reviewed hypothesis":"Owner preference")+" · "+m.source+" · revision "+m.revision));
+  }
+  result.append(node("small",r.selected.length+" selected · 0 sent to chat · 0 cited"));
+  const why=$("lookupWhy");
+  why.append(node("p",r.mandatory.join(" · ")));
+  for(const d of r.decisions){
+    const record=reviewSnapshot.records.find(row=>row.ref===d.ref);
+    const label=record&&record.kind!=="observation"?record.scope+" / "+record.property+" · rev "+record.revision:"Unreviewed source";
+    why.append(node("p",label+": "+d.reason));
+    if(d.topic)why.append(node("small","Topic strength "+d.topic[0]+" · property matches "+d.topic[1]+" · value matches "+d.topic[2]+" · activity "+(d.activity?"available":"unknown")));
+  }
+  $("lookupReceipt").textContent=JSON.stringify(r,null,2);
+  $("lookupTools").hidden=false;
+}
+$("selectForm").oninput=clearLookup;
+document.querySelectorAll("[data-sample]").forEach(b=>b.onclick=()=>{
+  clearLookup();$("lookup").value=b.dataset.sample;$("lookup").focus();
+});
+$("selectForm").onsubmit=e=>{
+  e.preventDefault();
+  task(async()=>{
+    if(!reviewSnapshot)throw Error("Refresh the review first.");
+    clearLookup();
+    const fields={question:$("lookup").value,mode:$("lookupMode").value,scope:$("lookupScope").value,
+      as_of:$("lookupTime").value||null,profile:reviewSnapshot.profile,version:reviewSnapshot.version};
+    const data=await api("selection",fields);
+    if(fields.question!==$("lookup").value||fields.mode!==$("lookupMode").value||
+       fields.scope!==$("lookupScope").value||fields.as_of!==($("lookupTime").value||null))return;
+    lastLookup={...fields,receipt:data.receipt};displaySelection(data);
+  });
+};
+$("lookupCheck").onclick=()=>task(async()=>{
+  const original=lastLookup;
+  if(!original)return;
+  let verdict;
+  try{verdict=await api("selection-check",original)}
+  catch(error){clearLookup();throw error}
+  if(original!==lastLookup)return;
+  if(verdict!=="match"){clearLookup();notice("Receipt: "+verdict+". Refresh review and try again.");return}
+  $("lookupVerdict").textContent="Match: the same snapshot, question and policy produced the same receipt.";
+});
+$("lookupSave").onclick=()=>{
+  if(!lastLookup)return;
+  const url=URL.createObjectURL(new Blob([JSON.stringify(lastLookup.receipt,null,2)],{type:"application/json"}));
+  const a=node("a","");a.href=url;a.download="aida-selection.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
 function reviewCard(r,data){
   const card=node("article","","card");
   card.dataset.status=r.status;
@@ -274,6 +348,7 @@ function reviewCard(r,data){
   return card;
 }
 async function shadow(change=null,base=reviewSnapshot){
+  clearLookup();
   const fields=change?{command:{...change,profile:base.profile,version:base.version}}:{};
   reviewSnapshot=null;
   $("reviewStats").textContent="Checking the review ledger…";
@@ -283,6 +358,7 @@ async function shadow(change=null,base=reviewSnapshot){
   try{data=await api("shadow",fields)}
   catch(error){$("reviewStats").textContent="No current preview. Refresh before making another decision.";throw error}
   reviewSnapshot=data;
+  if(!$("selector").hidden)loadOptions(data);
   const active=data.records.filter(r=>r.kind!=="observation"&&!["duplicate","superseded","withdrawn"].includes(r.status));
   const other=data.records.filter(r=>!active.includes(r));
   $("reviewStats").textContent=data.eligible.length+" eligible · "+active.filter(r=>r.status==="pending").length+" awaiting review · "+active.filter(r=>["suspended","disputed"].includes(r.status)).length+" on hold";
@@ -309,10 +385,12 @@ $("exportReview").onclick=()=>{
 };
 function system(d){
   $("reviewTab").hidden=!d.shadow_review;
+  $("selector").hidden=$("reviewHeading").hidden=!d.selection_preview;
+  if(d.selection_preview)$("reviewLabel").textContent="PHASE C · READ-ONLY SELECTION";
   $("model").textContent=d.chat+" · "+d.backend;
   $("health").textContent=d.status;$("diag").replaceChildren();
   for(const [k,v] of Object.entries(d)){
-    if(["models","status","shadow_review"].includes(k))continue;
+    if(["models","status","shadow_review","selection_preview"].includes(k))continue;
     const text=k==="readers"?Object.entries(v).map(([r,ok])=>r+": "+(ok?"ready":"unavailable")).join(" · "):Array.isArray(v)?v.join("\n"):String(v);
     $("diag").append(node("dt",k.replaceAll("_"," ")),node("dd",text));
   }

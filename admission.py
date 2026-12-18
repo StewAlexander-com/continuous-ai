@@ -99,10 +99,13 @@ def review(candidate, challenge=None):
 
 class Shadow:
     """One SQLite database per isolated review profile. No write to Phase A."""
-    def __init__(self, path, profile, *, example=False):
+    def __init__(self, path, profile, *, example=False, readonly=False):
         self.path = Path(path)
         self.profile = field(profile, 128)
         self.example = example
+        self.readonly = readonly
+        if readonly:
+            return
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS owner (id INTEGER PRIMARY KEY CHECK(id=1), profile TEXT NOT NULL)")
@@ -117,7 +120,10 @@ class Shadow:
 
     @contextmanager
     def _transaction(self, expected=None):
-        with closing(sqlite3.connect(self.path, timeout=4)) as db, db:
+        if self.readonly and expected is not None:
+            raise ValueError("Read-only preview.")
+        path = self.path.resolve().as_uri()+"?mode=ro" if self.readonly else self.path
+        with closing(sqlite3.connect(path, timeout=4, uri=self.readonly)) as db, db:
             db.execute("BEGIN IMMEDIATE" if expected is not None else "BEGIN")
             self._check(db)
             seq = db.execute("SELECT COALESCE(MAX(seq),0) FROM events").fetchone()[0]
