@@ -96,6 +96,15 @@ summary{cursor:pointer}
 #review details form{padding:8px 0}
 #review .card summary{font-size:14px}
 nav{flex-wrap:wrap}
+#selector{border-color:#427383}
+#selector label{margin:4px 0;font-size:15px}
+#selector .controls{display:grid;grid-template-columns:1fr 1fr 1.3fr;gap:12px;margin:14px 0 4px}
+#selector .samples button{padding:5px 11px;font-size:13px;color:var(--mint)}
+#lookupResult:not(:empty){border-top:1px solid #496270;margin-top:18px;padding-top:12px}
+#lookupResult h2{color:var(--mint)}
+#lookupWhy{max-height:270px;overflow:auto}
+#lookupWhy p,#lookupVerdict{margin-top:10px;font-size:14px}
+@media(max-width:630px){#selector .controls{grid-template-columns:1fr;gap:0}}
 button[hidden],[hidden]{display:none!important}
 @media(max-width:630px){
 .voiceBar button{padding:8px 9px}

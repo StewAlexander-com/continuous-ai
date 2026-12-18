@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, aida/gate-01-baseline, aida/phase-a-identity-fixes, aida/phase-b-shadow]
+    branches: [main, aida/gate-01-baseline, aida/phase-a-identity-fixes, aida/phase-b-shadow, aida/phase-c-selection]
   pull_request:
     branches: [main]
 
@@ -60,6 +60,9 @@ jobs:
 
       - name: Verify shadow review, correction, withdrawal and isolation
         run: python test_admission.py
+
+      - name: Verify read-only selection, temporal windows and receipt replay
+        run: python test_selection.py
 
       - name: Local browser speech policy (no model or audio device required)
         run: python test_browser_voice.py

@@ -24,9 +24,34 @@
 <button id="getInventory">View metadata</button> <button id="saveInventory" disabled>Save metadata JSON</button>
 <pre hidden id="inventoryText"></pre></details></section>
 <section id="review" hidden>
-<div class="bar"><p class="label">PHASE B · SHADOW REVIEW</p><button id="reviewRefresh">Refresh review</button></div>
+<div class="bar"><p class="label" id="reviewLabel">PHASE B · SHADOW REVIEW</p><button id="reviewRefresh">Refresh review</button></div>
 <h1>What would Aida use?</h1>
 <p>Test decisions here without changing chat or saved memory. Eligible means the review passed, not that a claim is true. Use sample data only.</p>
+<article id="selector" class="card" hidden>
+<form id="selectForm">
+<label for="lookup">Test a question without sending it to chat</label>
+<input id="lookup" maxlength="1000" required autocomplete="off" placeholder="When are project updates due?">
+<div class="samples">
+<button type="button" data-sample="When are project updates due?">Relevant</button>
+<button type="button" data-sample="What is my reporting schedule?">Ambiguous</button>
+<button type="button" data-sample="When should I update my laptop?">Unrelated</button>
+</div>
+<div class="controls">
+<label>Memory<select id="lookupMode"><option value="auto">Automatic</option><option value="recall">Explicit recall</option><option value="fresh">Fresh session</option><option value="off">Off</option></select></label>
+<label>Scope<select id="lookupScope"><option value="">All scopes</option></select></label>
+<label>Review time<select id="lookupTime"><option value="">Current</option></select></label>
+</div>
+<button class="primary" type="submit">Preview selection</button>
+</form>
+<div id="lookupResult" role="status" aria-live="polite"></div>
+<div id="lookupTools" hidden>
+<details class="lineage"><summary>Why these records?</summary><div id="lookupWhy"></div></details>
+<details class="lineage"><summary>Selection receipt</summary><pre id="lookupReceipt"></pre></details>
+<button id="lookupCheck">Recheck receipt</button><button id="lookupSave">Save receipt JSON</button>
+<small id="lookupVerdict"></small>
+</div>
+</article>
+<h2 id="reviewHeading" hidden>Shadow records</h2>
 <div id="reviewStats" role="status"></div>
 <details class="lineage"><summary>Try a new preference</summary>
 <form id="preferenceForm"><div class="grid">
