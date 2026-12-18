@@ -86,6 +86,16 @@ dt{font-weight:600}
 #filename{flex:1}
 #package{max-width:65%}
 summary{cursor:pointer}
+#reviewStats{color:var(--mint);font-weight:600}
+#reviewCards{margin-top:20px}
+#review .card{overflow-wrap:anywhere}
+#review .card[data-status="eligible"]{border-left:4px solid var(--mint)}
+#review .card[data-status="disputed"],#review .card[data-status="suspended"]{border-left:4px solid var(--gold)}
+#review .card h2{margin:6px 0 10px;font-size:24px}
+#review .card .label{color:var(--gold)}
+#review details form{padding:8px 0}
+#review .card summary{font-size:14px}
+nav{flex-wrap:wrap}
 button[hidden],[hidden]{display:none!important}
 @media(max-width:630px){
 .voiceBar button{padding:8px 9px}

@@ -3,6 +3,7 @@
 .seedling_db.lock
 .aida-profiles/
 .aida-test-db*
+*.shadow/
 *.aida
 logs/
 snapshots/
