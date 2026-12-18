@@ -950,7 +950,16 @@ def conversational_read_command(text: str) -> str | None:
         ask = t
     else:
         ask = None
-    return ":read " + path + ((" " + ask) if ask else "")
+    if not ask:
+        return ":read " + path
+
+    # Always take the parser's quoted branch, even for a simple path that
+    # shlex.quote would leave bare. The question may repeat a missing path.
+    import shlex
+    quoted_path = shlex.quote(path)
+    if not quoted_path.startswith("'"):
+        quoted_path = "'" + quoted_path + "'"
+    return ":read " + quoted_path + " " + shlex.quote(ask)
 
 
 def resolve_directory_file_followup(text: str, directory: str) -> str | None:

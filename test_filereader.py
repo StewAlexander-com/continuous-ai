@@ -552,10 +552,10 @@ def test_mixed_just_read_colon_read_is_local_intent():
     path, q = intent
     assert path == "~/Desktop/signal_to_noise_clarity.md", path
     cmd = fr.conversational_read_command(line)
-    assert cmd is not None and cmd.startswith(":read ~/Desktop/signal_to_noise_clarity.md")
+    assert cmd is not None and cmd.startswith(":read ")
     parsed_path, parsed_q = fr.parse_read_arg(cmd[len(":read"):].strip())
     assert parsed_path == "~/Desktop/signal_to_noise_clarity.md", parsed_path
-    assert parsed_q, "conversational read must send this turn (not stage-and-wait)"
+    assert parsed_q == line, "conversational read must preserve the original ask"
     # Same path without the inner :read
     assert fr.detect_local_read_intent(
         "just read ~/Desktop/signal_to_noise_clarity.md")[0] == \
@@ -573,6 +573,21 @@ def test_mixed_just_read_colon_read_is_local_intent():
     list_cmd = fr.conversational_read_command("list ~/Documents")
     assert list_cmd == ":read ~/Documents"
     print("[PASS] mixed just-read :read path attaches this turn; help-prose stays chat")
+
+
+def test_conversational_read_round_trip():
+    from unittest.mock import patch
+
+    for path in ("docs/note.md", "~/My Notes/O'Brien.md", r"C:\My Notes\note.md"):
+        for present in (False, True):
+            with patch.object(fr, "_path_valid_for_read",
+                              side_effect=lambda p: present and p == path):
+                line = f'just read :read "{path}"'
+                cmd = fr.conversational_read_command(line)
+                assert fr.parse_read_arg(cmd[len(":read "):]) == (path, line)
+                ask = "What's different from docs/old.md?"
+                cmd = fr.conversational_read_command(f'read "{path}" "{ask}"')
+                assert fr.parse_read_arg(cmd[len(":read "):]) == (path, ask)
 
 
 def test_plain_read_path_with_spaces():
