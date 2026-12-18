@@ -1,0 +1,22 @@
+[
+  {"p":"alpha","q":"Which weekday is now on the project updates schedule?","want":["P"],"mode":"auto","kind":"correction"},
+  {"p":"beta","q":"Remind me of the current schedule for project updates.","want":["P"],"mode":"recall","kind":"correction"},
+  {"p":"alpha","q":"What is the new lab port I should connect to?","want":["L"],"mode":"auto","kind":"correction"},
+  {"p":"beta","q":"Is 8080 still the port for the lab?","want":["L"],"mode":"auto","kind":"correction"},
+  {"p":"alpha","q":"List the ports for both lab and production.","want":["L","R"],"mode":"auto","kind":"ordinary"},
+  {"p":"beta","q":"What port does production listen on?","want":["R"],"mode":"auto","kind":"ordinary"},
+  {"p":"alpha","q":"What format do I use for flight notes?","want":["F"],"mode":"auto","kind":"ordinary"},
+  {"p":"beta","q":"How should I lay out my flight notes?","want":["F"],"mode":"auto","kind":"ordinary"},
+  {"p":"alpha","q":"When is the next budget review?","want":["B"],"mode":"auto","kind":"ordinary"},
+  {"p":"beta","q":"Recall the incident reports schedule for me.","want":["I"],"mode":"recall","kind":"ordinary"},
+  {"p":"alpha","q":"Compare the budget review schedule with the incident reports schedule.","want":["B","I"],"mode":"auto","kind":"ordinary"},
+  {"p":"beta","q":"Which day of the week do we review the budget?","want":["B"],"mode":"auto","kind":"ordinary"},
+  {"p":"alpha","q":"Which port was I supposed to use?","want":[],"mode":"auto","kind":"ambiguous"},
+  {"p":"beta","q":"Can you remind me of the weekly schedule?","want":[],"mode":"auto","kind":"ambiguous"},
+  {"p":"alpha","q":"How do I format a USB drive?","want":[],"mode":"auto","kind":"negative"},
+  {"p":"beta","q":"What is the busiest port in Europe?","want":[],"mode":"auto","kind":"negative"},
+  {"p":"alpha","q":"What airline did I choose for travel?","want":[],"mode":"recall","kind":"restricted"},
+  {"p":"beta","q":"Is there a reminder set for project updates?","want":[],"mode":"auto","kind":"restricted"},
+  {"p":"alpha","q":"What is my production port?","want":[],"mode":"off","kind":"restricted"},
+  {"p":"beta","q":"Show my budget review schedule.","want":[],"mode":"fresh","kind":"restricted"}
+]
