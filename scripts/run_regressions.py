@@ -52,7 +52,8 @@ def disposable():
         for var in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TMP",
                     "TEMP", "TMPDIR", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"):
             env[var] = str(home)
-        env.update(SEEDLING_DB_PATH=str(base / "db"), PYTHONNOUSERSITE="1", PYTHONUTF8="1")
+        env.update(SEEDLING_DB_PATH=str(base / "db"), PYTHONNOUSERSITE="1",
+                   PYTHONUTF8="1", PYTHONUNBUFFERED="1")
         yield tree, env
 
 
@@ -93,7 +94,19 @@ OPTIONAL = {
 
 
 def optional(name, reason):
+    if name == "test_rga_capability_harness.py":
+        name, _, reason = reason.partition(": ")
     return reason.startswith(OPTIONAL.get(name, ()))
+
+
+def skip_reasons(name, output):
+    child = None
+    for line in output.splitlines():
+        line = line.strip()
+        if name == "test_rga_capability_harness.py" and line.startswith("--- ") and line.endswith(" ---"):
+            child = line[4:-4]
+        elif line.startswith("[SKIP]"):
+            yield (f"{child}: " if child else "") + line[6:].strip()
 
 
 def main():
@@ -115,8 +128,7 @@ def main():
                 result = run(fixture, str(ROOT / GATE), "--focused")
             else:
                 result = run(fixture, name)
-        gaps = [line.strip()[6:].strip() for line in result.stdout.splitlines()
-                if line.strip().startswith("[SKIP]")]
+        gaps = list(skip_reasons(name, result.stdout))
         required = [gap for gap in gaps if not optional(name, gap)]
         ok = result.returncode == 0 and not required
         status = "pass" if ok else "fail"
