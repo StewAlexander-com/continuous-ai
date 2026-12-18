@@ -25,8 +25,8 @@
 <pre hidden id="inventoryText"></pre></details></section>
 <section id="review" hidden>
 <div class="bar"><p class="label" id="reviewLabel">PHASE B · SHADOW REVIEW</p><button id="reviewRefresh">Refresh review</button></div>
-<h1>What would Aida use?</h1>
-<p>Test decisions here without changing chat or saved memory. Eligible means the review passed, not that a claim is true. Use sample data only.</p>
+<h1 id="reviewTitle">What would Aida use?</h1>
+<p id="reviewIntro">Test decisions here without changing chat or saved memory. Eligible means the review passed, not that a claim is true. Use sample data only.</p>
 <article id="selector" class="card" hidden>
 <form id="selectForm">
 <label for="lookup">Test a question without sending it to chat</label>
@@ -41,7 +41,7 @@
 <label>Scope<select id="lookupScope"><option value="">All scopes</option></select></label>
 <label>Review time<select id="lookupTime"><option value="">Current</option></select></label>
 </div>
-<button class="primary" type="submit">Preview selection</button>
+<button id="lookupSubmit" class="primary" type="submit">Preview selection</button>
 </form>
 <div id="lookupResult" role="status" aria-live="polite"></div>
 <div id="lookupTools" hidden>

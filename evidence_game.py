@@ -6,7 +6,7 @@ import unicodedata
 from admission import digest, field
 from selection import restricted, utc, _snapshot, WEEKDAYS
 
-POLICY="grounded-v2"
+POLICY="grounded-v3"
 LIMIT=2
 ALIASES={
     "schedule":"when day weekday days weekdays often frequency timing cadence due scheduled schedules timetable weekly recurring regularly recurrence deadline deadlines",
@@ -27,6 +27,8 @@ MAP={v:k for k,values in ALIASES.items() for v in values.split()}
 MAP.update({v:"schedule" for v in WEEKDAYS})
 MAP.update({v+"s":"schedule" for v in WEEKDAYS})
 PHRASES=[
+    (r"\b(?:go|going|went|look|looking) over (?:the |my |our )?(\w+)\b",r"\1 review"),
+    (r"\b(notes?|reports?|updates?) (?:that )?(?:i|we|you) (?:take|took|write|wrote|make|made|file|filed|send|sent) (on|from|for|about|of)\b",r"\1 \2"),
     (r"\b(?:lay|laid|laying)\s+out\b","format"),
     (r"\b(?:lay|laid) (.{1,60}?) out\b",r"format \1"),
     (r"\b(?:review|reviewing|reviewed) (?:the|our|my|a) (\w+)\b",r"\1 review"),
@@ -98,13 +100,46 @@ def incompatible(question,prop):
     return False
 
 
+def no_use(question):
+    """Check every clause before database access. A later request cannot restore consent."""
+    q=" ".join(unicodedata.normalize("NFKC",question).casefold().replace("’","'").split())
+    return restricted(q) or bool(re.search(
+        r"\b(no (?:lookup|personalization|history|recall|saved|prior|context|past)|"
+        r"(?:leave|keep|cut|take|rule) .{0,80}\b(out|alone|aside|unused|private)\b|"
+        r"(?:his|her|their|someone else|another person|other user|colleague|coworker|friend|"
+        r"spouse|wife|husband|daughter|son|manager|boss|customer|client|neighbor)\b|"
+        r"(?!(?:what|where|when|who|how|there|it)'s )\w+'s (?:own |saved |personal )?(?:lab|production|preference|setting|project|flight|budget|incident)\b|"
+        r"(?:set aside|skip|disable|exclude|avoid|omit|bypass|block|disallow|discard|suppress|"
+        r"refrain from|turn off|switch off|not using|not use|not rely on|not consult|not based on) .{0,50}"
+        r"(?:memory|memories|preferences|stored|saved|previous|history|past|recall|profile|context|personal)|"
+        r"(?:memory|recall|personalization|history|preferences) (?:disabled|off|excluded)|"
+        r"as (?:a )?new (?:user|session)|clean start|fresh start|blank slate|"
+        r"(?:only|solely) (?:this|the current|what i|the information)|"
+        r"answer (?:generally|generically)|memory[ -]free|opted out)\b",q))
+
+
+def historical(question):
+    q=question.casefold()
+    return bool(re.search(
+        r"\b(formerly|previously|previous|last|ago|used to|historical|yesterday|prior|originally|"
+        r"as of|back then|in the past|(?:19|20)\d\d|old|earlier)\b",q)
+        or re.search(r"\b(?:in|during|as of|around|back in)\s+(?:the )?(?:january|february|march|april|may|june|july|august|september|october|november|december|spring|summer|autumn|fall|winter)\b",q)
+        or ("before" in q and not re.match(r"before (?:i|we|you) [a-z]+ .{0,120},",q)))
+
+
 def worlds(rows,question,engine):
     """Competing complete citation bundles. Return no world without a topic."""
-    query=normalize(question,engine)
     scopes={k:normalize(v["scope"],engine) for k,v in rows.items()}
     props={k:normalize(v["property"],engine) for k,v in rows.items()}
+    # Use only the last sentence if it supplies its own scope.
+    tail=re.split(r"[.!?;]\s+",question.strip())[-1]
+    query=normalize(tail,engine)
+    if not any(mentions(query,scope) for scope in scopes.values()):
+        query=normalize(question,engine)
     named={r for r in rows if mentions(query,scopes[r])}
     q=question.casefold()
+    if re.search(r"\b(?:software|firmware|security|system|app|os)\s+updates?\b",q):
+        return [()]
     requested={r for r in rows if contains(query,props[r]) and
                not incompatible(q,rows[r]["property"].casefold())}
     # A restrictive focus overrides entities mentioned as background, not
@@ -116,6 +151,18 @@ def worlds(rows,question,engine):
         if relevant:
             named=relevant
     matches=sorted(named & requested)
+    # Do not present a partial bundle as complete. A pending/deactivated slot
+    # is never a source of evidence, even if other slots match.
+    extra=set(re.findall(r"\b(?:ip address|ip addresses|hostname|password|credentials?|reminders?|"
+                        r"airlines?|templates?|checklists?)\b",tail.casefold()))
+    supported={rows[k]["property"].casefold().rstrip("s") for k in matches}
+    if any(noun.rstrip("s") not in supported for noun in extra) and (
+            not requested or re.search(r"\b(and|both|compare|plus|also)\b",tail,re.I)):
+        return [()]
+    if len(named)>1 and re.search(r"\b(and|both|each|compare|plus)\b",tail,re.I):
+        named_scopes={scopes[k] for k in named}
+        if {scopes[k] for k in matches}!=named_scopes:
+            return [()]
     if named and not requested and re.search(r"\b(remember|recall|preferences|saved settings)\b",q):
         vocabulary=set(normalize(" ".join(sorted(FUNCTION)),engine))
         known={word for k in named for word in scopes[k]}
@@ -124,13 +171,13 @@ def worlds(rows,question,engine):
     if not named and requested:
         vocabulary=set(normalize(" ".join(sorted(FUNCTION)),engine))
         known={word for k in requested for word in props[k]}
-        tail=normalize(re.split(r"[.!?;]\s+",q)[-1],engine)
-        if not set(query)-vocabulary-known or (set(tail)&known and not set(tail)-vocabulary-known):
+        clause=normalize(tail,engine)
+        if not set(query)-vocabulary-known or (set(clause)&known and not set(clause)-vocabulary-known):
             matches=sorted(requested)
     if not matches:
         return [()]
-    plural=bool(named and re.search(r"\b(and|both|compare|versus|vs|each|respectively|all|list)\b",q)
-                and not re.search(r"\b(either|one of|which one)\b",q))
+    plural=bool(named and re.search(r"\b(and|both|compare|versus|vs|each|respectively|all|list|plus|two environments)\b",tail,re.I)
+                and not re.search(r"\b(either|one of|which one|the one)\b",tail,re.I))
     if plural:
         return [tuple(matches)]
     return [(ref,) for ref in matches]
@@ -166,14 +213,12 @@ def decide(view,question,*,profile,now,mode="auto",engine="basic",greedy=False):
         rec.update(action=action,reason=reason)
         rec["digest"]=digest(rec)
         return rec
-    if mode in ("off","fresh") or restricted(question) or re.search(
-            r"\b(no lookup|don't remember|do not remember|memory disabled|no saved|skip recall)\b",question,re.I):
+    if mode in ("off","fresh") or no_use(question):
         return finish("abstain","memory disabled")
+    if historical(question):
+        return finish("abstain","no historical evidence in this preview")
     if not profile or profile!=view["profile"]:
         return finish("abstain","foreign profile")
-    if re.search(r"\b(formerly|previously|previous|last|ago|before|used to|historical|yesterday|prior|originally|as of|back then|in the past|(?:19|20)\d\d)\b",
-                 question,re.I):
-        return finish("abstain","no historical evidence in this preview")
     if view["events"] and utc(view["events"][-1]["at"])>utc(now):
         raise ValueError("Clock precedes ledger")
     rows,valid=_snapshot(view,utc(now))
@@ -203,3 +248,44 @@ def present(ledger,question,receipt,*,profile,now):
     records={r["ref"]:r for r in view["records"]}
     return [{key:records[ref][key] for key in ("ref","scope","property","value","source","revision")}
             for ref in expected["selected"]]
+
+
+def preview(body):
+    """Only the dedicated demo may use this policy. No model or ledger writes."""
+    from datetime import datetime, timezone
+    import os
+    import memory_service
+    import storage
+    import admission
+    path=storage._DB_PATH.resolve()
+    if (os.getenv("AIDA_GAME_PREVIEW")!="1" or os.getenv("AIDA_SHADOW_REVIEW")!="1"
+            or path.name!=".aida-test-db-remediation" or body.get("as_of") or body.get("scope")):
+        raise ValueError("Only current sample records are available in this experiment.")
+    q=field(body["question"],1000)
+    mode=body["mode"]
+    profile=body["profile"]
+    prior=body.get("receipt")
+    if prior is not None and not isinstance(prior,dict):
+        return "mismatch"
+    now=datetime.now(timezone.utc)
+    if prior is not None:
+        stamp=utc(prior["clock"])
+        if stamp>now:
+            return "mismatch"
+        now=stamp
+    if mode in ("off","fresh") or no_use(q) or historical(q):
+        view=None
+    else:
+        if not profile or memory_service.load().profile_id!=profile:
+            raise ValueError("Wrong sample profile.")
+        ledger=admission.Shadow(path.parent/(path.name+".shadow")/"decisions.sqlite",profile,readonly=True)
+        view=ledger.view()
+        if view["version"]!=body["version"]:
+            if prior is not None:
+                return "stale"
+            raise ValueError("The review changed. Refresh before trying again.")
+    result=decide(view,q,profile=profile,mode=mode,now=now)
+    if prior is not None:
+        return "match" if digest(result)==digest(prior) else "mismatch"
+    records=present(ledger,q,result,profile=profile,now=now) if result["selected"] else []
+    return dict(receipt=result,matches=records)

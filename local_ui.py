@@ -111,8 +111,12 @@ class App:
         if action in ("selection","selection-check"):
             from selection import browser_select
             return browser_select(body)
+        if action=="grounded":
+            from evidence_game import preview
+            return preview(body)
         if action == "doctor":
             return dict(bootstrap.diagnostics(self.cfg), active_session=self.session is not None,
+                        game_preview=os.getenv("AIDA_GAME_PREVIEW")=="1",
                         selection_preview=os.getenv("AIDA_SELECTION_PREVIEW") == "1",
                         shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
         if action == "models":

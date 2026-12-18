@@ -3,10 +3,13 @@ import os
 from pathlib import Path
 
 
-def start(*, selection=False):
+def start(*, selection=False, remediation=False):
     os.umask(0o077)
     root = Path(__file__).resolve().parent
     path = root/(".aida-test-db-phase-c-demo" if selection else ".aida-test-db-phase-b-demo")
+    if remediation:
+        path=root/".aida-test-db-remediation"
+    os.environ["AIDA_GAME_PREVIEW"]="1" if remediation else "0"
     os.environ["AIDA_SELECTION_PREVIEW"]="1" if selection else "0"
     os.environ.update(SEEDLING_DB_PATH=str(path),AIDA_SHADOW_REVIEW="1")
     import bootstrap
@@ -36,6 +39,11 @@ def start(*, selection=False):
                     return result["events"][-1]["ref"]
                 reports=submit("preference",scope="Project updates",property="Schedule",value="Every Monday")
                 submit("preference",scope="Incident reports",property="Schedule",value="Every Friday")
+                if remediation:
+                    for scope,prop,value in (("Lab","Port","9090"),("Production","Port","443"),
+                                             ("Flight notes","Format","Bullet points"),
+                                             ("Budget review","Schedule","Every Wednesday")):
+                        submit("preference",scope=scope,property=prop,value=value)
                 template=submit("hypothesis",scope="Project updates",property="Template",
                                 value="Include a Monday checklist",supports=[[reports]])
                 submit("review",target=template,challenge={
@@ -46,7 +54,8 @@ def start(*, selection=False):
                        value="Prepare a draft on Sunday",supports=[[reports]])
     except Timeout:
         pass  # bootstrap will ask the existing server to open another tab
-    print("Phase C" if selection else "Phase B", "• separate sample profile • review decisions never enter chat.")
+    print("Phase D remediation" if remediation else "Phase C" if selection else "Phase B",
+          "• separate sample profile • review decisions never enter chat.")
     return bootstrap.main(["web","--model","llama3.2:latest"])
 
 

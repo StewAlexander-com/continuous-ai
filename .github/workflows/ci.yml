@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, aida/gate-01-baseline, aida/phase-a-identity-fixes, aida/phase-b-shadow, aida/phase-c-selection, aida/phase-d-evaluation]
+    branches: [main, aida/gate-01-baseline, aida/phase-a-identity-fixes, aida/phase-b-shadow, aida/phase-c-selection, aida/phase-d-evaluation, aida/phase-d-remediation]
   pull_request:
     branches: [main]
 
@@ -66,6 +66,9 @@ jobs:
 
       - name: Check synthetic evaluation and offline replay without model calls
         run: python test_phase_d.py
+
+      - name: Check evidence decisions, consent and replay without a model
+        run: python test_remediation.py
 
       - name: Local browser speech policy (no model or audio device required)
         run: python test_browser_voice.py

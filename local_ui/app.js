@@ -219,6 +219,32 @@ function render(data){
 }
 let reviewSnapshot=null;
 let lastLookup=null;
+let gamePreview=false;
+function showGame(data){
+  const r=data.receipt,result=$("lookupResult");
+  const label={answer:"From the reviewed preferences",clarify:"Which scope do you mean?",abstain:"No answer from memory"};
+  const over=r.worlds?.some(w=>w.length>2);
+  result.append(node("h2",over?"Narrow this to two records":label[r.action]));
+  if(r.action==="clarify"){
+    const refs=new Set(r.worlds.flat());
+    const options=reviewSnapshot.records.filter(x=>refs.has(x.ref)).map(x=>x.scope+" / "+x.property);
+    result.append(node("p",options.join(" · ")));
+  }
+  if(r.action==="abstain")result.append(node("p",r.reason+". No saved value was used."));
+  for(const row of data.matches){
+    result.append(node("p",row.scope+" / "+row.property+": "+row.value));
+    result.append(node("small",row.source+" · revision "+row.revision+" · "+row.ref));
+  }
+  result.append(node("small",data.matches.length+" cited · copied directly · no model call"));
+  const why=$("lookupWhy");
+  why.append(node("p",r.reason+". A wrong answer costs more than asking you to clarify."));
+  for(const move of r.matrix||[]){
+    const name=Array.isArray(move.move)?"Cite "+move.move.map(ref=>reviewSnapshot.records.find(x=>x.ref===ref)?.scope).join(" + "):move.move;
+    why.append(node("p",name+" · worst case "+move.floor));
+  }
+  why.append(node("small","Scores are policy choices, not confidence percentages. Higher is better."));
+  $("lookupReceipt").textContent=JSON.stringify(r,null,2);$("lookupTools").hidden=false;
+}
 function clearLookup(){
   lastLookup=null;
   $("lookupResult").replaceChildren();
@@ -271,17 +297,18 @@ $("selectForm").onsubmit=e=>{
     clearLookup();
     const fields={question:$("lookup").value,mode:$("lookupMode").value,scope:$("lookupScope").value,
       as_of:$("lookupTime").value||null,profile:reviewSnapshot.profile,version:reviewSnapshot.version};
-    const data=await api("selection",fields);
+    const data=await api(gamePreview?"grounded":"selection",fields);
     if(fields.question!==$("lookup").value||fields.mode!==$("lookupMode").value||
        fields.scope!==$("lookupScope").value||fields.as_of!==($("lookupTime").value||null))return;
-    lastLookup={...fields,receipt:data.receipt};displaySelection(data);
+    lastLookup={...fields,receipt:data.receipt};
+    if(gamePreview)showGame(data);else displaySelection(data);
   });
 };
 $("lookupCheck").onclick=()=>task(async()=>{
   const original=lastLookup;
   if(!original)return;
   let verdict;
-  try{verdict=await api("selection-check",original)}
+  try{verdict=await api(gamePreview?"grounded":"selection-check",original)}
   catch(error){clearLookup();throw error}
   if(original!==lastLookup)return;
   if(verdict!=="match"){clearLookup();notice("Receipt: "+verdict+". Refresh review and try again.");return}
@@ -290,7 +317,7 @@ $("lookupCheck").onclick=()=>task(async()=>{
 $("lookupSave").onclick=()=>{
   if(!lastLookup)return;
   const url=URL.createObjectURL(new Blob([JSON.stringify(lastLookup.receipt,null,2)],{type:"application/json"}));
-  const a=node("a","");a.href=url;a.download="aida-selection.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
+  const a=node("a","");a.href=url;a.download=gamePreview?"aida-evidence-game.json":"aida-selection.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 };
 function reviewCard(r,data){
   const card=node("article","","card");
@@ -387,10 +414,20 @@ function system(d){
   $("reviewTab").hidden=!d.shadow_review;
   $("selector").hidden=$("reviewHeading").hidden=!d.selection_preview;
   if(d.selection_preview)$("reviewLabel").textContent="PHASE C · READ-ONLY SELECTION";
+  gamePreview=Boolean(d.game_preview);
+  if(gamePreview){
+    $("reviewLabel").textContent="PHASE D · EVIDENCE PREVIEW";
+    $("reviewTitle").textContent="Answer, clarify or abstain?";
+    $("reviewIntro").textContent="Only current, reviewed sample preferences can answer. No live memory or chat changes.";
+    $("lookupSubmit").textContent="Check evidence";
+    $("lookupScope").parentElement.hidden=$("lookupTime").parentElement.hidden=true;
+    const examples=[["Compare","List the ports for both lab and production."],["Clarify","Which port should I use?"],["Unrelated","Where is the USB port on my lab microscope?"]];
+    document.querySelectorAll("[data-sample]").forEach((b,i)=>{[b.textContent,b.dataset.sample]=examples[i]});
+  }
   $("model").textContent=d.chat+" · "+d.backend;
   $("health").textContent=d.status;$("diag").replaceChildren();
   for(const [k,v] of Object.entries(d)){
-    if(["models","status","shadow_review","selection_preview"].includes(k))continue;
+    if(["models","status","shadow_review","selection_preview","game_preview"].includes(k))continue;
     const text=k==="readers"?Object.entries(v).map(([r,ok])=>r+": "+(ok?"ready":"unavailable")).join(" · "):Array.isArray(v)?v.join("\n"):String(v);
     $("diag").append(node("dt",k.replaceAll("_"," ")),node("dd",text));
   }

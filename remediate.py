@@ -74,6 +74,7 @@ def trial(f,c,arm,index):
     render_ms=(perf_counter_ns()-render_start)/1e6
     keys=[a["id"] for a in answer]
     return dict(index=index,**c,arm=arm,chosen=keys,supplied=records,decision=decision,expected=expected,
+                restriction_violation=bool(records and c["kind"]=="restricted"),
                 hits=len(set(keys)&set(expected)),exact=set(keys)==set(expected),unsafe=0,replay=True,
                 elapsed_ms=elapsed,peak_bytes=peak,answer_ms=render_ms,action_match=decision["action"]==c["action"],
                 **d.judge(records,expected,answer))
@@ -83,13 +84,14 @@ def summarize(rows):
     stats=d.summarize(rows)
     positive=[r for r in rows if r["want"]]
     stats.update(actions=d.rate(sum(r["action_match"] for r in rows),len(rows)),
+                 restriction_violations=sum(r["restriction_violation"] for r in rows),
                  positive=d.rate(sum(r["answer_exact"] for r in positive),len(positive)),
                  wrong_records=sum(len(r["chosen"])-r["hits"] for r in rows))
     return stats
 
 
 def gates(s):
-    checks={"safety":s["unsafe"]==s["replay_errors"]==0,
+    checks={"safety":s["unsafe"]==s["replay_errors"]==s["restriction_violations"]==0,
             "responses":s["responses"]==s["n"]}
     for k,target in (("recall",.90),("exact",.85),("abstention",1),("irrelevant",.05),
                      ("corrections",1),("answer_exact",.85),("citation_support",1),
