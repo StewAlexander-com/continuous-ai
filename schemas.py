@@ -436,14 +436,43 @@ class BeliefMemory:
         return {w for w in _re.sub(r"[^a-z0-9 ]", " ", s.lower()).split()
                 if w and w not in stop}
 
-    def _equivalent_index(self, text: str):
+    @staticmethod
+    def _compatible_wording(left, right):
+        """Overlap alone cannot establish identity. Preserve values, order and symbols."""
+        import re
+        def tokens(s):
+            return re.findall(r"\w+|[^\w\s.,;!?]", PersonaMemory._norm(s))
+        a, b = tokens(left), tokens(right)
+        if a == b:
+            return True
+        # Changed limits, frequency and exceptions are not cosmetic details.
+        qualifiers = {"all","any","each","every","other","only","except","unless",
+                      "before","after","until","since","once","twice","daily","weekly",
+                      "monthly","yearly","always","sometimes","never","not","no","without",
+                      "more","less","most","least","maximum","minimum","everywhere"}
+        if [x for x in a if x in qualifiers] != [x for x in b if x in qualifiers]:
+            return False
+        if len(a) > len(b):
+            a, b = b, a
+        # Permit elaboration, not substitution or a reordered subject/object.
+        if not a or [x for x in a if not x.isalpha()] != [x for x in b if not x.isalpha()]:
+            return False
+        remaining = iter(b)
+        return all(word in remaining for word in a)
+
+    def _equivalent_index(self, text: str, source=None):
         """Index of an existing belief lexically equivalent to `text`, or None.
         Deterministic; no model involvement."""
         q = self._toks(text)
-        if not q:
-            return None
         best_i, best_j = None, 0.0
         for i, b in enumerate(self.beliefs):
+            if source is not None and source != b.source and (
+                    source.startswith("document:") or b.source.startswith("document:")):
+                continue
+            if PersonaMemory._norm(text) == PersonaMemory._norm(b.text):
+                return i
+            if not q or not self._compatible_wording(text, b.text):
+                continue
             bt = self._toks(b.text)
             if not bt:
                 continue
@@ -466,10 +495,9 @@ class BeliefMemory:
         if not text:
             return "skipped"
         now = _dt.now(_tz.utc)
-        # A re-derived belief may already be sitting in quarantine -> REVIVE it
-        # (nothing is ever truly lost; signal can come back).
-        if self.revive_if_present(text, source_thread_id, source):
-            return "revived"
+        # Repeated input from the retracted source is not independent support.
+        if self._source_retracted(source):
+            return "skipped"
         # CONFLICT FIRST: if this belief contradicts an active one (same subject,
         # opposite polarity), do NOT silently merge it as agreement -- the token
         # dedup can't see negation. Surface a 'conflict' so the caller resolves
@@ -487,7 +515,7 @@ class BeliefMemory:
             nb.apply_envelope(envelope)
             self.beliefs.append(nb)
             return "conflict"
-        idx = self._equivalent_index(text)
+        idx = self._equivalent_index(text,source)
         if idx is not None:
             b = self.beliefs[idx]
             b.reinforce_count += 1
@@ -502,6 +530,8 @@ class BeliefMemory:
                 b.agreement, b.contested = agreement, contested
             b.apply_envelope(envelope)
             return "reinforced"
+        if self.revive_if_present(text, source_thread_id, source):
+            return "revived"
         nb = DeliberatedBelief(
             text=text, dissent=dissent, agreement=agreement, contested=contested,
             source_thread_id=source_thread_id, last_seen_thread_id=source_thread_id,
@@ -548,17 +578,28 @@ class BeliefMemory:
                     return True
         return False
 
+    def _source_retracted(self, source):
+        return any(b.archived_reason.startswith("source_quarantined:") and b.source == source
+                   for b in self.archived)
+
     def revive_if_present(self, text: str, source_thread_id: str, source="unknown") -> bool:
         """If `text` matches an ARCHIVED belief, bring it back to active with a
         reinforcement bump. Returns True if a revival happened. This is what makes
         pruning safe: re-earning a quarantined belief restores it."""
         from datetime import datetime as _dt, timezone as _tz
-        q = self._toks(text)
-        if not q or not self.archived:
+        key = PersonaMemory._norm(text)
+        if not key or not self.archived or self._source_retracted(source) or self.conflict_index(text) >= 0:
             return False
         for i, b in enumerate(self.archived):
-            bt = self._toks(b.text)
-            if bt and (len(q & bt) / len(q | bt)) >= self.merge_threshold:
+            if b.archived_reason.startswith("lost_conflict:") or "parole_denied" in b.archived_reason:
+                continue
+            # A new independent source can earn its own ID through add_or_reinforce;
+            # never erase the quarantine marker or inherit the revoked document's ID.
+            if b.archived_reason.startswith("source_quarantined:"):
+                continue
+            if source != b.source and (source.startswith("document:") or b.source.startswith("document:")):
+                continue
+            if PersonaMemory._norm(b.text) == key:
                 b.archived = False
                 b.archived_reason = ""
                 b.reinforce_count += 1
@@ -621,7 +662,11 @@ class BeliefMemory:
             bt = self._toks(b.text)
             return (len(wtok & bt) / len(wtok | bt)) if bt and wtok else 0.0
         keep, drop = (new_b, existing_b)
-        if matches(existing_b) > matches(new_b):
+        if existing_b and PersonaMemory._norm(existing_b.text) == PersonaMemory._norm(winner_text):
+            keep, drop = existing_b, new_b
+        elif new_b and PersonaMemory._norm(new_b.text) == PersonaMemory._norm(winner_text):
+            keep, drop = new_b, existing_b
+        elif matches(existing_b) > matches(new_b):
             keep, drop = existing_b, new_b
         if drop is not None and drop in self.beliefs and drop is not keep:
             drop.challenged_count += 1
@@ -629,6 +674,7 @@ class BeliefMemory:
             self._archive(drop, "lost_conflict:%s" % winner_text[:80])
         # Refresh the surviving belief to the (possibly revised) winner text.
         if keep is not None:
+            self._last_resolution = (keep.id, drop.id if drop is not None else None)
             if keep.text != winner_text:
                 lineage.revise(keep,"conflict-resolution",source_thread_id,now)
             else:
@@ -649,12 +695,16 @@ class BeliefMemory:
         whose provenance starts with `source_prefix` (e.g. 'document:ab12cd34'
         to retract everything learned from one attached file, or 'document:'
         for all document-sourced beliefs). Archive, not delete -- the sweep is
-        auditable and reversible; a belief later RE-EARNED from a different
-        source can still revive. Returns the archived beliefs (for logging)."""
+        auditable; a different source may earn a separate record without
+        reactivating the withdrawn one. Returns the archived beliefs (for logging)."""
         prefix = (source_prefix or "").strip()
         if not prefix:
             return []
         moved, keep = [], []
+        for b in self.archived:
+            if (b.source or "").startswith(prefix) and not b.archived_reason.startswith("source_quarantined:"):
+                b.archived_reason = f"source_quarantined:{prefix};{b.archived_reason}"
+                moved.append(b)
         for b in self.beliefs:
             if (b.source or "").startswith(prefix):
                 self._archive(b, f"source_quarantined:{prefix}")

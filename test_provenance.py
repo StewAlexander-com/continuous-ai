@@ -11,7 +11,7 @@ import memory_transfer as transfer
 import provenance
 import storage
 from mcm import MCM
-from schemas import ContextState, PersonaFact, ThreadDelta, DeliberatedBelief, to_json
+from schemas import BeliefMemory, ContextState, PersonaFact, ThreadDelta, DeliberatedBelief, to_json
 
 
 class Provenance(unittest.TestCase):
@@ -21,6 +21,7 @@ class Provenance(unittest.TestCase):
         self.root = Path(temp.name)
         self.enterContext(patch.object(storage, "_DB_PATH", self.root / "db"))
         self.enterContext(patch.object(storage, "_db", None))
+        self.enterContext(patch.object(storage, "_connected_path", None))
         self.audit = self.enterContext(patch("corrigibility.record_correction_event"))
         storage.init_db()
         self.state = ContextState()
@@ -28,6 +29,107 @@ class Provenance(unittest.TestCase):
         self.state.beliefs.beliefs = [DeliberatedBelief(text="private", id="abcd12345678")]
         self.state.beliefs.archived = [DeliberatedBelief(text="archived", archived=True)]
         self.state.thread_deltas = [ThreadDelta(insight_gained="private summary")]
+
+    def test_profile_switch_requires_matching_owner_before_append(self):
+        storage.save_context_state(self.state)
+        first = storage._DB_PATH
+        storage._DB_PATH = self.root / "other"
+        storage.init_db()
+        second = ContextState()
+        second.persona.facts.append(PersonaFact("Other profile only"))
+        storage.save_context_state(second)
+        self.assertNotEqual(self.state.profile_id,second.profile_id)
+        table = storage._get_db().open_table("context_states")
+        version = table.version
+        with self.assertRaises(ValueError):
+            storage.save_context_state(self.state)
+        self.assertEqual(version,table.version)
+        self.assertEqual(memory.load().persona.facts,second.persona.facts)
+        storage._DB_PATH = first
+        self.assertEqual(memory.load().persona.facts,self.state.persona.facts)
+
+    def test_replay_must_not_revive_a_different_claim(self):
+        for old,new in [
+            ("Public sharing is permitted","Public sharing is not permitted"),
+            ("Archive reports every 30 days","Archive reports every 90 days"),
+            ("The office opens every Monday","The office opens every other Monday"),
+            ("The compiler supports C++ projects","The compiler supports C# projects"),
+            ("Jordan supervises Alex for project Neptune","Alex supervises Jordan for project Neptune"),
+        ]:
+            with self.subTest(old=old):
+                prior = DeliberatedBelief(text=old,archived=True,archived_reason="low_signal")
+                pool = BeliefMemory(archived=[prior])
+                self.assertEqual(pool.add_or_reinforce(new,"",.2,True,"second"),"added")
+                self.assertEqual(pool.archived,[prior])
+                self.assertNotEqual(pool.beliefs[0].id, prior.id)
+                self.assertIsNone(prior.provenance["last_support"])
+                active = BeliefMemory(beliefs=[DeliberatedBelief(text=old)])
+                self.assertIn(active.add_or_reinforce(new,"",.2,True,"second"),("conflict","added"))
+                self.assertEqual(active.beliefs[0].text,old)
+
+    def test_document_cannot_rewrite_an_unrelated_source(self):
+        pool = BeliefMemory()
+        base = "Coastal weather patterns predict spring storms"
+        pool.add_or_reinforce(base,"",.9,False,"conversation")
+        pool.add_or_reinforce(base+" poorly","",.3,True,"second",source="document:deadbeef")
+        self.state.beliefs = pool
+        storage.save_context_state(self.state)
+        pool = memory.load().beliefs
+        removed = pool.quarantine_source("document:deadbeef")
+        self.assertEqual([b.text for b in removed],[base+" poorly"])
+        self.assertEqual([b.text for b in pool.beliefs],[base])
+        self.assertEqual(pool.add_or_reinforce(base+" poorly","",.3,True,"third",
+                                             source="document:deadbeef"),"skipped")
+        self.assertEqual(pool.beliefs[0].provenance["revision"],1)
+        self.assertEqual(pool.add_or_reinforce("Completely different wording.","",.3,True,"fourth",
+                                             source="document:deadbeef"),"skipped")
+        self.assertEqual(pool.add_or_reinforce("A different document.","",.3,True,"fifth",
+                                             source="document:cafefeed"),"added")
+
+    def test_retract_already_archived_document_survives_reload(self):
+        b = DeliberatedBelief(text="Report totals",source="document:1234",archived=True,
+                              archived_reason="low_signal")
+        self.state.beliefs = BeliefMemory(archived=[b])
+        self.assertEqual(self.state.beliefs.quarantine_source(b.source),[b])
+        storage.save_context_state(self.state)
+        pool = memory.load().beliefs
+        self.assertIn("low_signal",pool.archived[0].archived_reason)
+        self.assertFalse(pool.revive_if_present(b.text,"t",source=b.source))
+        self.assertEqual(pool.add_or_reinforce(b.text,"",.2,True,"t",source=b.source),"skipped")
+        self.assertEqual(pool.add_or_reinforce(b.text,"",.2,True,"u"),"added")
+        self.assertNotEqual(pool.beliefs[0].id,b.id)
+        self.assertEqual(pool.archived[0].id,b.id)
+
+    def test_original_winner_keeps_identity_and_audit_points_to_both(self):
+        m = MCM.__new__(MCM)
+        m._state = self.state
+        pool = self.state.beliefs = BeliefMemory()
+        old = "Public sharing is permitted"
+        new = "Public sharing is not permitted"
+        pool.add_or_reinforce(old,"",.4,True,"first")
+        self.assertEqual(pool.add_or_reinforce(new,"",.3,True,"second"),"conflict")
+        first, second = [b.id for b in pool.beliefs]
+        m.resolve_belief_conflict(old,"",.2,True,"decision")
+        restored = memory.load().beliefs
+        self.assertEqual(restored.beliefs[0].id,first)
+        self.assertEqual(restored.archived[0].id,second)
+        self.assertEqual(self.audit.call_args.kwargs["target_id"],first)
+        self.assertIn(second,self.audit.call_args.kwargs["note"])
+        self.assertEqual(restored.add_or_reinforce(new,"",.3,True,"again"),"conflict")
+        self.assertEqual(restored.archived[0].id,second)
+
+    def test_source_labels_cannot_contradict_record_family(self):
+        self.state.persona.facts[0] = PersonaFact("Example","preference","user:direct")
+        self.state.beliefs.beliefs[0] = DeliberatedBelief(text="Example",source="document:abcd")
+        data = transfer.select(self.state,["f0","b0"],memory.describe(self.state)["revision"])
+        forged = deepcopy(data)
+        for key in ("origin","current"):
+            forged["facts"][0]["provenance"][key]["kind"]="deliberation"
+        with self.assertRaises(ValueError):
+            transfer.validate(forged)
+        data["beliefs"][0]["source"]="inferred"
+        with self.assertRaises(ValueError):
+            transfer.validate(data)
 
     def test_legacy_read_only_and_snapshot(self):
         raw = json.loads(to_json(self.state))

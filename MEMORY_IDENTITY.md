@@ -33,6 +33,22 @@ To inspect one item, append its complete typed ID before `--json`, for example
 facts, active and archived beliefs and thread summaries retained in the current
 state, not every historical database row or raw transcript.
 
+When switching profiles, the storage connection follows the resolved database path.
+A state carrying another profile's ID cannot replace a populated profile. Import
+selected records into a new profile rather than copying a state into a live one.
+
+An archived belief cannot return solely because its words overlap a new claim.
+For example, “permitted” and “not permitted” must not support each other.
+An exact re-derivation may revive a low-signal belief, but not a withdrawn source.
+Active matching still uses lexical heuristics, not proof of semantic equivalence.
+
+In terminal chat, `:forget-doc NAME` marks matching active and already archived
+beliefs as withdrawn. The matching document tag cannot supply new beliefs while
+the withdrawal marker is retained. A different source can earn its own record
+without changing the withdrawn ID. The tag is derived from the attachment name,
+not the file contents: renaming a file changes its tag, and reusing a name can
+group different files. This is not erasure or a universal block on the claim.
+
 An edit retains the ID, advances the revision and preserves origin. Reinforcement
 updates last support without inventing a new wording. A live correction to an
 existing duplicate retains the destination ID. The text digest is SHA-256 over

@@ -142,9 +142,13 @@ def test_quarantine_source_sweeps_only_that_document():
     # 'document:' retracts ALL document-sourced beliefs, never conversation ones
     moved = m.quarantine_source("document:")
     assert moved == [doc_b] and conv in m.beliefs
-    # non-regressive: retracted, not destroyed -- re-earning revives
-    assert m.revive_if_present("figures improved", "t9")
-    print("ok: one sweep retracts one document, auditable and revivable")
+    # Re-earning is allowed, but cannot erase the withdrawn document's identity.
+    assert not m.revive_if_present("figures improved", "t9")
+    assert m.add_or_reinforce("figures improved","",.4,True,"t9") == "added"
+    assert doc_a in m.archived and m.beliefs[-1].id != doc_a.id
+    assert m.beliefs[-1].source == "deliberation"
+    assert m.add_or_reinforce("figures improved.","",.4,True,"t10",source=doc_a.source) == "skipped"
+    print("ok: one sweep retracts one document; independent re-earning uses a separate identity")
 
 
 def test_source_quarantined_beliefs_are_not_paroled():

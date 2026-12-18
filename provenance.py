@@ -131,6 +131,24 @@ def check_state(state):
                 raise ValueError("Duplicate or invalid "+family+" identity")
             seen.add((family,mid.casefold()))
             check(item.provenance)
+            p = item.provenance
+            origin = p["origin"]
+            if p["legacy"]:
+                expected = "legacy" if origin["ref"] else "unknown"
+            elif family == "fact":
+                expected = fact_kind(origin["ref"])
+            elif family == "belief":
+                expected = belief_kind(item.source)
+            else:
+                expected = "model-summary"
+            if origin["kind"] != expected:
+                raise ValueError("Inconsistent "+family+" source kind")
+            if p["revision"] > 1:
+                allowed = {"fact":{"user-correction"}, "thread":set(),
+                           "belief":{"deliberation","inferred","reflection","collaborative",
+                                     "document","conflict-resolution","unknown"}}
+                if p["current"]["kind"] not in allowed[family]:
+                    raise ValueError("Invalid "+family+" revision source")
             attribution = item.provenance["current" if family=="fact" else "origin"]
             ref = item.thread_id if family=="thread" else item.source_thread_id
             if attribution["ref"] != (ref or None):

@@ -105,12 +105,15 @@ _TUNING_JOB_SCHEMA = pa.schema([
 # ---------------------------------------------------------------------------
 
 _db: lancedb.DBConnection | None = None
+_connected_path = None
 
 
 def _get_db() -> lancedb.DBConnection:
-    global _db
-    if _db is None:
-        _db = lancedb.connect(str(_DB_PATH))
+    global _db, _connected_path
+    path = _DB_PATH.resolve()
+    if _db is None or _connected_path != path:
+        _db = lancedb.connect(str(path))
+        _connected_path = path
     return _db
 
 
@@ -304,9 +307,11 @@ def save_context_state(state: ContextState) -> None:
     from datetime import datetime, timezone
     db = _get_db()
     tbl = db.open_table("context_states")
+    prior = load_latest() if tbl.count_rows() else None
+    if prior and state.profile_id and prior.profile_id != state.profile_id:
+        raise ValueError("Cannot save memory from another profile.")
     if not state.profile_id:
         # Even a fresh conversation in this database shares the profile scope.
-        prior = load_latest() if tbl.count_rows() else None
         state.profile_id = prior.profile_id if prior else lineage.stable("profile",state.session_id)
     lineage.check_state(state)
     write_ts = datetime.now(timezone.utc).isoformat()
