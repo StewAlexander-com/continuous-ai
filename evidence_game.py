@@ -6,11 +6,11 @@ import unicodedata
 from admission import digest, field
 from selection import restricted, utc, _snapshot, WEEKDAYS
 
-POLICY="grounded-v1"
+POLICY="grounded-v2"
 LIMIT=2
 ALIASES={
-    "schedule":"when day weekday days weekdays often frequency timing cadence due scheduled timetable weekly recurring regularly recurrence",
-    "format":"formatting layout structure styling style organized organise organize arrangement",
+    "schedule":"when day weekday days weekdays often frequency timing cadence due scheduled schedules timetable weekly recurring regularly recurrence deadline deadlines",
+    "format":"formatting layout structure styling style organized organise organize arrangement paragraphs bullets",
     "port":"ports",
     "production":"prod",
     "lab":"labs laboratory laboratories",
@@ -25,6 +25,7 @@ ALIASES={
 }
 MAP={v:k for k,values in ALIASES.items() for v in values.split()}
 MAP.update({v:"schedule" for v in WEEKDAYS})
+MAP.update({v+"s":"schedule" for v in WEEKDAYS})
 PHRASES=[
     (r"\b(?:lay|laid|laying)\s+out\b","format"),
     (r"\b(?:lay|laid) (.{1,60}?) out\b",r"format \1"),
@@ -41,7 +42,9 @@ FUNCTION=set(("a an the my mine your our for from and both or of to with at in o
               "supposed number numbers send sends sent need usually usual current currently "
               "normal preferred prefer preference preferences recall remember show list confirm "
               "time weekly next go out each apply configured default selected value values one "
-              "still now correct new wanted want going between").split())
+              "still now correct new wanted want going between enter input set choose setting "
+              "configuration configure connection network server connect address environment "
+              "send submit publish filing file update pick need meant weekly regular").split())
 
 
 @lru_cache(maxsize=1)
@@ -68,28 +71,66 @@ def contains(query,phrase):
     return bool(phrase) and any(query[n:n+len(phrase)]==phrase for n in range(len(query)))
 
 
+def mentions(query,phrase):
+    """Recognize modifier + head and head + prepositional complement, not arbitrary token overlap."""
+    if contains(query,phrase):
+        return True
+    if len(phrase)<2:
+        return False
+    for i,word in enumerate(query[:-1]):
+        if word!=phrase[-1] or query[i+1] not in {"about","on","for","from","of","regarding"}:
+            continue
+        j=i+2
+        while j<len(query) and query[j] in {"the","our","my","a","an"}:
+            j+=1
+        if query[j:j+len(phrase)-1]==phrase[:-1]:
+            return True
+    return False
+
+
+def incompatible(question,prop):
+    """Strong alternate senses veto an otherwise literal slot match."""
+    if prop=="port":
+        return bool(re.search(r"\b(usb|hdmi|thunderbolt|charging|charger|serial|displayport|"
+                              r"connector|socket wrench|harbou?r|seaport|cruise|cargo|dock|wine)\b",question))
+    if prop=="format":
+        return bool(re.search(r"\b(format|erase|wipe)\s+(?:(?:the|my|a|an)\s+)?(?:disk|drive|usb|card)\b",question))
+    return False
+
+
 def worlds(rows,question,engine):
     """Competing complete citation bundles. Return no world without a topic."""
     query=normalize(question,engine)
     scopes={k:normalize(v["scope"],engine) for k,v in rows.items()}
     props={k:normalize(v["property"],engine) for k,v in rows.items()}
-    named={r for r in rows if contains(query,scopes[r])}
-    requested={r for r in rows if contains(query,props[r])}
-    matches=sorted(named & requested)
+    named={r for r in rows if mentions(query,scopes[r])}
     q=question.casefold()
+    requested={r for r in rows if contains(query,props[r]) and
+               not incompatible(q,rows[r]["property"].casefold())}
+    # A restrictive focus overrides entities mentioned as background, not
+    # lifecycle gates or explicit instructions against a memory lookup.
+    focus=re.split(r"\b(?:only|just|specifically|solely)\b",q)[-1]
+    if focus!=q:
+        focused=normalize(focus,engine)
+        relevant={r for r in named if mentions(focused,scopes[r])}
+        if relevant:
+            named=relevant
+    matches=sorted(named & requested)
     if named and not requested and re.search(r"\b(remember|recall|preferences|saved settings)\b",q):
         vocabulary=set(normalize(" ".join(sorted(FUNCTION)),engine))
         known={word for k in named for word in scopes[k]}
-        if not set(query)-vocabulary-known:
+        if not set(query)-vocabulary-known and not any(incompatible(q,rows[k]["property"].casefold()) for k in named):
             matches=sorted(named)
     if not named and requested:
         vocabulary=set(normalize(" ".join(sorted(FUNCTION)),engine))
         known={word for k in requested for word in props[k]}
-        if not set(query)-vocabulary-known:
+        tail=normalize(re.split(r"[.!?;]\s+",q)[-1],engine)
+        if not set(query)-vocabulary-known or (set(tail)&known and not set(tail)-vocabulary-known):
             matches=sorted(requested)
     if not matches:
         return [()]
-    plural=bool(named and re.search(r"\b(and|both|compare|versus|vs|each|respectively|all|list)\b",q))
+    plural=bool(named and re.search(r"\b(and|both|compare|versus|vs|each|respectively|all|list)\b",q)
+                and not re.search(r"\b(either|one of|which one)\b",q))
     if plural:
         return [tuple(matches)]
     return [(ref,) for ref in matches]
@@ -130,7 +171,7 @@ def decide(view,question,*,profile,now,mode="auto",engine="basic",greedy=False):
         return finish("abstain","memory disabled")
     if not profile or profile!=view["profile"]:
         return finish("abstain","foreign profile")
-    if re.search(r"\b(formerly|previously|last|ago|before|used to|historical|yesterday|prior|originally|as of)\b",
+    if re.search(r"\b(formerly|previously|previous|last|ago|before|used to|historical|yesterday|prior|originally|as of|back then|in the past|(?:19|20)\d\d)\b",
                  question,re.I):
         return finish("abstain","no historical evidence in this preview")
     if view["events"] and utc(view["events"][-1]["at"])>utc(now):

@@ -13,12 +13,14 @@ import phase_d as d
 
 
 LOCK="fc0994f7f1b8ec2123d0609c33528de5b423ac7954d8cc168ee2d812f371c46a"
+FINAL="ba66af97126aab11e2aac13cd723c4d91f090fae1c6fcd7c298c8cbc81a95424"
 ARMS=("none","phase-c","greedy","basic","snowball")
 
 
-def cases():
-    data=Path(__file__).with_name("remediation_cases.json").read_bytes().replace(b"\r\n",b"\n")
-    if hashlib.sha256(data).hexdigest()!=LOCK:
+def cases(final=False):
+    name="remediation_final.json" if final else "remediation_cases.json"
+    data=Path(__file__).with_name(name).read_bytes().replace(b"\r\n",b"\n")
+    if hashlib.sha256(data).hexdigest()!=(FINAL if final else LOCK):
         raise ValueError("Unrecognized test set")
     return json.loads(data)
 
@@ -110,8 +112,8 @@ def model_trial(client,source):
     return row
 
 
-def run(client=None,engines=ARMS):
-    tests=cases()
+def run(client=None,engines=ARMS,final=False):
+    tests=cases(final)
     with tempfile.TemporaryDirectory() as tmp:
         profiles={p:d.fixture(Path(tmp),p) for p in ("alpha","beta")}
         before={p:f["path"].read_bytes() for p,f in profiles.items()}
@@ -136,7 +138,7 @@ def run(client=None,engines=ARMS):
                 print("Completed",n,"of",len(tests),flush=True)
         if any(f["path"].read_bytes()!=before[p] for p,f in profiles.items()):
             raise RuntimeError("Evidence ledger changed")
-        return dict(lock=LOCK,policy=game.POLICY,platform=platform.platform(),clock=d.NOW.isoformat(),
+        return dict(lock=FINAL if final else LOCK,policy=game.POLICY,platform=platform.platform(),clock=d.NOW.isoformat(),
                     metrics=metrics,rows=rows,gates={k:gates(s) for k,s in stats.items()},
                     candidate=choice,ledger_growth=0,model=d.MODEL if client else None,
                     generated=generations,model_metrics=aggregate(generations))
@@ -146,6 +148,7 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--local-model",action="store_true")
     parser.add_argument("--snowball",action="store_true")
+    parser.add_argument("--final",action="store_true")
     parser.add_argument("--output",type=Path,required=True)
     args=parser.parse_args()
     if args.output.exists():
@@ -156,7 +159,7 @@ if __name__=="__main__":
         client=ollama.Client(host="http://127.0.0.1:11434",timeout=60,trust_env=False)
         if d.MODEL not in [m.model for m in client.list().models]:
             parser.error("Local model missing")
-    report=run(client,ARMS if args.snowball else ARMS[:-1])
+    report=run(client,ARMS if args.snowball else ARMS[:-1],final=args.final)
     with args.output.open("x",encoding="utf-8") as fp:
         json.dump(report,fp,indent=2)
     print(report["candidate"],report["gates"][report["candidate"]])
