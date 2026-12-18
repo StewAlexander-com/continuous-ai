@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, aida/gate-01-baseline]
+    branches: [main, aida/gate-01-baseline, aida/phase-a-identity-fixes]
   pull_request:
     branches: [main]
 

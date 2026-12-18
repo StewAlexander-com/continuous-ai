@@ -476,14 +476,17 @@ class MCM:
             source_thread_id)
         logger.info(f"Belief conflict {outcome}: winner={winner_text[:70]}")
         storage.save_context_state(self._state)
+        if outcome != "conflict_resolved":
+            return outcome
+        kept, archived = self._state.beliefs._last_resolution
         try:
             import corrigibility as C
             C.record_correction_event(
                 target="belief",
-                target_id="",
+                target_id=kept,
                 signal_received=True,
                 state_changed=True,
-                note="conflict_resolved",
+                note="conflict_resolved" + (" archived "+archived if archived else ""),
             )
         except Exception:
             pass

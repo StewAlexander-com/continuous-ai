@@ -275,11 +275,11 @@ def _dispatch_colon_command(
         moved = session.mcm.quarantine_source(f"document:{h}")
         if moved:
             print(ui.dim(f"  Quarantined {len(moved)} belief(s) from "
-                         f"document:{h} (archived, revivable):"))
+                         f"document:{h} (source withdrawn; independent evidence can earn a new record):"))
             for b in moved:
                 print(ui.dim(f"    - {b.text[:70]}"))
         else:
-            print(ui.dim(f"  No active beliefs carry document:{h} provenance."))
+            print(ui.dim(f"  No additional records found for document:{h}."))
         return True
     if low == ":reflect":
         if not config.get("reflection_enabled", True):
