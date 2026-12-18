@@ -56,7 +56,9 @@ Other skips or nonzero exits stop the run. Retain only redacted diagnostics.
 
 Collect three distinct new testers per OS without coaching. Record install,
 first reply and first correction in order. Keep failures; blocked means a
-prior failure prevented the attempt. Record the reason in actual. Never
+prior failure prevented the attempt. Installation must be attempted; if a
+participant withdraws before starting, recruit a replacement. After a failed
+task, mark remaining tasks blocked. Record the reason in actual. Never
 store transcripts, personal paths, secrets or real names. evidence/human.json
 is an array of nine records, aliases T01 through T09, shaped like this example
 (not an observation):

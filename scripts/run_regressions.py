@@ -84,11 +84,13 @@ def record(path, data):
 
 
 OPTIONAL = {
-    "test_filereader.py": ("permission denied", "soft absolute", "index stem suggest",
-                           "literal '*' filename"),
+    "test_filereader.py": ("permission denied — process can read mode-0 file",
+                           "soft absolute — sample path not on this machine",
+                           "index stem suggest — sample dir not on this machine",
+                           "literal '*' filename cannot exist on Windows"),
     "test_rga_search.py": ("outside-allowlist live check needs rga",
                            "zero-match live check needs rga", "live hit check needs rga",
-                           "desktop+seedling speed check"),
+                           "desktop+seedling speed check needs rg + those dirs"),
     "test_security_scan.py": ("true-positive scan needs rga", "placeholder scan needs rga"),
 }
 
@@ -96,7 +98,7 @@ OPTIONAL = {
 def optional(name, reason):
     if name == "test_rga_capability_harness.py":
         name, _, reason = reason.partition(": ")
-    return reason.startswith(OPTIONAL.get(name, ()))
+    return reason in OPTIONAL.get(name, ())
 
 
 def skip_reasons(name, output):

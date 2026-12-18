@@ -1,5 +1,6 @@
 """Gate 1 offline probes and evidence validation. See docs/platform-matrix.md."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -86,7 +87,11 @@ def check_cases(row, ids, kind):
     actual = [case["id"] for case in cases]
     if set(ids) - set(actual):
         raise KeyError("missing cases: " + str(sorted(set(ids) - set(actual))))
-    match("case inventory", sorted(ids), sorted(actual))
+    if kind == "human":
+        match("task order", ids, actual)
+    else:
+        match("case inventory", sorted(ids), sorted(actual))
+    blocked_by_prior_task = False
     for case in cases:
         name = case["id"]
         match(name, "pass", case["expected"])
@@ -94,7 +99,10 @@ def check_cases(row, ids, kind):
         if kind == "human":
             fields(case, "actual status")
             assert case["status"] in {"pass", "fail", "blocked"}
-            match(name, int(case["status"] == "blocked"), case["skips"])
+            match(name + " blocked by prior task", blocked_by_prior_task,
+                  case["status"] == "blocked")
+            match(name, int(blocked_by_prior_task), case["skips"])
+            blocked_by_prior_task = case["status"] != "pass"
         else:
             match(name, "pass", case["status"])
             if kind == "offline":
@@ -120,7 +128,29 @@ def human(rows):
         for flag in ("new_tester", "unassisted", "signed_off"):
             if row[flag] is not True:
                 raise KeyError(flag)
-        check_cases(row, ["install", "first_reply", "first_correction"], "human")
+        check_cases(row, HUMAN_TASKS, "human")
+
+
+HUMAN_TASKS = ["install", "first_reply", "first_correction"]
+
+
+def check_observation_rules():
+    def check(statuses, ids=HUMAN_TASKS):
+        cases = [dict(id=k, expected="pass", actual="fixture", status=v,
+                      skips=int(v == "blocked")) for k, v in zip(ids, statuses, strict=True)]
+        check_cases({"cases": cases}, HUMAN_TASKS, "human")
+
+    check(["fail", "blocked", "blocked"])
+    check(["pass", "fail", "blocked"])
+    check(["pass"] * 3)
+    for statuses, ids in [(["blocked"] * 3, HUMAN_TASKS),
+                          (["fail", "pass", "pass"], HUMAN_TASKS),
+                          (["pass"] * 3, HUMAN_TASKS[::-1])]:
+        try:
+            check(statuses, ids)
+        except AssertionError:
+            continue
+        raise AssertionError("invalid observation sequence accepted")
 
 
 def machine(row, os, version, offline):
@@ -148,6 +178,7 @@ def accept(directory):
             row = json.loads((directory / (name + ".json")).read_text(encoding="utf-8"))
             if name == "human":
                 human(row)
+                counts = Counter(c["status"] for r in row for c in r["cases"])
             else:
                 machine(row, os, version, name == "offline")
         except (FileNotFoundError, KeyError) as exc:
@@ -155,7 +186,7 @@ def accept(directory):
     if missing:
         print("Indeterminate:", *missing, sep="\n")
         sys.exit(2)
-    print("PASS: five combinations, reference inventory and nine observations")
+    print("Baseline records complete, not product acceptance. Task outcomes:", dict(counts))
 
 
 def main():
@@ -169,6 +200,7 @@ def main():
     if args.negative_control:
         match("persona_reload", "synthetic-blue", "synthetic-red")
     elif args.focused:
+        check_observation_rules()
         focused(args.output)
     else:
         accept(args.evidence)
