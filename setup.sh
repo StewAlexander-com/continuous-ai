@@ -67,7 +67,9 @@ esac
 
 echo ""
 echo "==> Setup complete. Next:"
-echo "    bash run.sh                    # starts Ollama if needed, then chat"
+echo "    bash run.sh                    # open or reopen Aida in your browser"
+echo "    On Mac, double-click Aida.command. Keep Ollama running for replies."
+echo "    bash run.sh chat               # terminal chat instead"
 echo "    bash run.sh status             # sanity check (model, DB, prior threads)"
 echo "    bash run.sh smoke              # end-to-end smoke test (verifies the whole stack)"
 echo ""

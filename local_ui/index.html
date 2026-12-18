@@ -12,9 +12,10 @@
 <select hidden id="voiceMode" aria-label="Speech amount"><option value="terse">Terse</option><option value="normal" selected>Normal</option><option value="chatty">Chatty</option></select>
 <button hidden id="playback">Stop</button><button id="finish">End session</button></div></div>
 <div id="voiceStatus" role="status" hidden></div>
+<p id="continuing" role="status" hidden>Your conversation is still active. Earlier messages aren’t shown in this tab. Choose End session to start fresh.</p>
 <div id="messages" aria-live="polite"><article id="welcome"><p class="label">PRIVATE WORKSPACE</p><h1>What’s on your mind?</h1><p>Ask a question, attach a document, or tell Aida what to remember.</p><button id="example">Try a memory example</button> <button data-tab="memory">See saved memory</button></article></div>
 <form id="composer"><textarea id="question" rows="3" aria-label="Message" placeholder="Message Aida…"></textarea><div class="bar"><label class="pick">Attach file<input id="document" type="file" accept=".txt,.csv,.md,.pdf,.docx,.json,.py,.log"></label><span id="filename"></span><button type="button" hidden id="clear">Remove</button><button class="primary" id="send">Send ↑</button></div></form>
-<p class="hint">Enter sends · Shift + Enter adds a line · End the session before closing.</p></section>
+<p class="hint">Enter sends · Shift + Enter adds a line · Closed the tab? Run the same Aida launcher again.</p></section>
 <section id="memory" hidden><p class="label">YOUR RECORDS</p><h1>What Aida remembers</h1><p>Check the saved record, even when the model is offline. Editing ends the current conversation. Old backups may retain earlier values.</p>
 <form class="row" id="newfact"><input id="fact" required maxlength="1000" placeholder="I prefer short paragraphs." aria-label="New preference"><button class="primary">Save preference</button></form>
 <h2>Facts and preferences</h2><div id="facts"></div><h2>Model conclusions</h2><div id="beliefs"></div>

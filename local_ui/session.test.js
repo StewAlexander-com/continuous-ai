@@ -28,7 +28,7 @@ async function page(store,hash="",mode="ok"){
     calls.push([action,opts.headers["X-Aida"]]);
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
-    const data=action==="doctor"?{models:[],chat:"local",review:"local"}:
+    const data=action==="doctor"?{models:[],chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
   }};
@@ -41,6 +41,10 @@ async function page(store,hash="",mode="ok"){
   }};
 }
 
+test("a reopened tab explicitly identifies a continuing session",async()=>{
+  assert.equal((await page(new Map(),"#new")).get("continuing").hidden,true);
+  assert.equal((await page(new Map(),"#again","active")).get("continuing").hidden,false);
+});
 test("launch, reload and send once; a new launch replaces the old capability",async()=>{
   const store=new Map();
   const first=await page(store,"#fixture-one");

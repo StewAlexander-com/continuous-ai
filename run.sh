@@ -8,7 +8,8 @@
 # asks your shell to interpret this file. Argument passing and quoting are the
 # caller's job and all of those shells agree on it.
 #
-# Usage:  bash run.sh                         -> start Ollama if needed, then chat
+# Usage:  bash run.sh                         -> open or reopen Aida in the browser
+#         bash run.sh chat                    -> terminal chat
 #         bash run.sh status                  -> show MCM state
 #         bash run.sh eval                    -> evaluation report
 #         bash run.sh confab-eval             -> confabulation/persistence eval (live)
@@ -16,7 +17,7 @@
 #         bash run.sh health                  -> full health check: parse + tests + honesty + smoke (PASS/FAIL)
 #         bash run.sh snapshot                -> manual snapshot
 #         bash run.sh fresh                   -> chat with no prior context
-#         bash run.sh --model qwen2.5:7b      -> chat with a one-off model (auto-pulls)
+#         bash run.sh --model qwen2.5:7b      -> browser with an installed model
 #         bash run.sh fresh --model llama3.1:8b
 #
 # The DEFAULT model is read from config.yaml (model_name) — single source of

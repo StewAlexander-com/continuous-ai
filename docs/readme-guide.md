@@ -2,35 +2,34 @@
 
 [← Back to the README](../README.md)
 
-Aida is the assistant; Continuous-AI manages the conversation and memory around a local language model. The interface is a terminal, not a hosted chat website. macOS / Apple Silicon is the primary development target. Core features also target Linux and Windows; use WSL or Git Bash for the shell scripts on Windows.
+Aida opens in your local browser, not on a hosted chat website. Repeat the [same launcher](../README.md#try-aida) whenever you close the tab. For terminal chat use `bash run.sh chat` or `.\Aida.cmd chat`.
 
 ## Start with a smaller model
 
-The standard `setup.sh` downloads the chat model in the tracked `config.yaml`, currently `qwen3:30b-a3b`. It does not read `config.local.yaml` when choosing that download. To avoid downloading the large default on your first run, install the dependencies manually and use an explicit model override instead.
+Choose option **1** in setup for `llama3.2` as both chat and review model. Setup asks before downloading a missing model. Smaller models can be less capable.
 
 Install Python 3.11–3.13 and Ollama, and start Ollama. From macOS or Linux, with Python 3.12 installed:
 
 ```bash
 git clone https://github.com/StewAlexander-com/continuous-ai.git
 cd continuous-ai
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-bash run.sh --model llama3.2
+bash setup.sh
+bash run.sh
 ```
 
-Use `python3.11` or `python3.13` in the environment-creation line if that is the supported interpreter you installed. The launcher downloads `llama3.2` if it is missing and applies the explicit override to chat and critic for that run. Keep using `bash run.sh --model llama3.2` for this smaller-model path; omitting the flag returns to the configured behavior. Smaller models can be less capable, and memory features do not remove that tradeoff.
+For a one-run override, stop the server and use `bash run.sh --model llama3.2` with the model already installed. Reopening an existing server keeps its current settings.
 
 The setup script deliberately selects Python 3.11–3.13. A newer Python version is not automatically supported by this script. Download size, available RAM, and response speed depend on the chosen model and hardware; this README does not establish a universal minimum-RAM figure.
 
 ### Shells and Windows
 
-`bash run.sh` names the interpreter, so you can invoke it from zsh, fish, or bash without activating a virtual environment. On Windows, the documented script path requires WSL or Git Bash; WSL with a supported Python installed inside it offers the corresponding Unix-style paths. A Windows Python environment uses `.venv\Scripts\python.exe` instead of `.venv/bin/python` for direct commands. The Windows path was not executed during this documentation review.
+Use `bash run.sh` from zsh, fish or bash without activating the virtual environment. On Windows run `.\setup.ps1` in PowerShell once, then double-click **Aida.cmd**. No WSL is required.
 
 For setup trouble, confirm that Ollama is running, that the model exists locally, and that the selected Python version is supported. `:setup` in a conversation reports backend and file-reader status.
 
 ## First conversation and saved memory
 
-Try one request per line:
+The following commands are for terminal chat. In the browser use **System** for diagnostics and **Memory** for saved facts.
 
 ```text
 Remember that I prefer short explanations with one example.
@@ -68,7 +67,7 @@ Aida keeps user-supplied facts separately from model-derived conclusions. In thi
 
 The tracked [config.yaml](../config.yaml) supplies defaults. `config.local.yaml` is a gitignored override file for personal runtime settings; commands such as `:theme`, `:enable`, and `:allow` write there. Nested mappings merge one level; lists replace rather than append. [Implementation](../localconfig.py).
 
-The shell launchers still read `config.yaml` directly to decide which model to start or download. Keep that distinction in mind when changing runtime defaults in `config.local.yaml`; an explicit `--model` is the clearest per-run model choice.
+The launcher reads local overrides on startup. Use `--model` to override both model choices for a single run.
 
 The shipped configuration uses local inference and a local critic. The critic is a background review of the question and answer; its judgment can also be wrong. The configured chat model is `qwen3:30b-a3b`, and the separate local critic model is `gemma3:4b`. Local OpenAI-compatible servers are an alternative to Ollama; the supported inference adapter rejects remote endpoints.
 

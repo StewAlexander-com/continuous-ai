@@ -158,9 +158,9 @@ def main(argv):
         os.environ["SEEDLING_DB_PATH"] = str(selected)
         import storage
         storage._DB_PATH = selected
-    cmd = rest[0] if rest else "chat"
+    cmd = rest[0] if rest else "web"
     if cmd in ("help","--help","-h") and not args.dry_run:
-        print("Aida: chat | web | setup | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
+        print("Aida: web (default, opens or reopens your browser) | chat (terminal) | setup | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
         print("Use --profile NAME for a separate imported memory database. Run memory -h for options.")
         return
     if cmd in ("memory", "status", "snapshot", "forget") and not args.dry_run:

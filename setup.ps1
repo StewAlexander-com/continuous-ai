@@ -21,4 +21,5 @@ if ($LASTEXITCODE) { throw "Cannot create local Python environment." }
 & .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 if ($LASTEXITCODE) { throw "Dependency installation failed." }
 & .\.venv\Scripts\python.exe bootstrap.py setup @args
+if ($LASTEXITCODE -eq 0) { Write-Host "Double-click Aida.cmd to open or reopen Aida. Keep Ollama running for replies." }
 exit $LASTEXITCODE

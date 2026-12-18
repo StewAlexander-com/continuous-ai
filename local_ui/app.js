@@ -101,7 +101,7 @@ function connection(ready,message=""){
 function disconnected(){
   token="";
   try{sessionStorage.removeItem(sessionKey)}catch{}
-  const msg="This tab is not connected. Open the full private link from Aida’s launch terminal. Keep this tab open to copy your draft.";
+  const msg="This tab is not connected. Copy your draft, then run Aida.command (Mac), Aida.cmd (Windows) or bash run.sh (Linux) again.";
   connection(false,msg);
   return new Error(msg);
 }
@@ -141,6 +141,7 @@ function button(label,fn){
   const el=node("button",label);el.onclick=()=>task(fn);return el;
 }
 function resetChat(){
+  $("continuing").hidden=true;
   stopAudio(true);
   $("messages").replaceChildren($("welcome")||node("p","Ready for a new conversation.","hint"));
   $("messages").firstChild.hidden=false;
@@ -345,7 +346,9 @@ async function connect(){
   if(!token){disconnected();return}
   connection(false,"Connecting to local Aida…");
   try{
-    system(await api("doctor"));
+    const status=await api("doctor");
+    system(status);
+    $("continuing").hidden=!status.active_session;
     try{
       showVoice(await api("voice",{command:"status"}));
       $("voice").hidden=false;

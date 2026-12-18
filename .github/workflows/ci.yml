@@ -49,6 +49,9 @@ jobs:
       - name: Native desktop and portable memory checks
         run: python test_desktop_paths.py
 
+      - name: Browser default, close and reopen, profile isolation and restart
+        run: python test_browser_launcher.py
+
       - name: Verify evidence-backed recall without inference
         run: python test_recall.py
 
@@ -95,3 +98,35 @@ jobs:
           name: baseline-${{ matrix.os }}-${{ matrix.python-version }}
           path: evidence/*.json
           if-no-files-found: error
+
+  browser-release:
+    name: Publish v2.16.0 only on its passing main merge
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.forced == false
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-v2.16.0
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Release the tested commit only when the notes first land
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes=RELEASE_NOTES_2.16.0.md
+          git cat-file -e "$BEFORE^{commit}"
+          if [[ ! -s "$notes" ]] || git cat-file -e "$BEFORE:$notes" 2>/dev/null; then
+            echo 'Not the browser release merge.'
+            exit 0
+          fi
+          if git show-ref --verify --quiet refs/tags/v2.16.0; then
+            test "$(git rev-parse 'v2.16.0^{commit}')" = "$GITHUB_SHA"
+            if gh release view v2.16.0 >/dev/null; then exit 0; fi
+          fi
+          gh release create v2.16.0 --target "$GITHUB_SHA" --latest \
+            --title "v2.16.0: Open Aida in your browser" --notes-file "$notes"

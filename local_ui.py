@@ -3,6 +3,8 @@ import base64
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
+import hashlib
+import time
 import os
 from pathlib import Path
 import secrets
@@ -104,7 +106,7 @@ class App:
         if action == "provenance":
             return list(mem.inventory(mem.load()))
         if action == "doctor":
-            return bootstrap.diagnostics(self.cfg)
+            return dict(bootstrap.diagnostics(self.cfg), active_session=self.session is not None)
         if action == "models":
             names = bootstrap.installed(self.cfg)
             if any(m not in names for m in (body["chat"],body["review"])):
@@ -250,23 +252,85 @@ def make_server(app):
     return server,"http://"+host+"/#"+key
 
 
+def launch_directory():
+    """Same user and profile only. Never store a browser URL or API key."""
+    profile = os.path.normcase(str(mem.storage._DB_PATH.resolve()))
+    folder = Path.home()/".aida-launch"/hashlib.sha256(os.fsencode(profile)).hexdigest()
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return folder
+
+
+def open_tab(url):
+    try:
+        return bool(webbrowser.open_new_tab(url))
+    except (OSError, webbrowser.Error):
+        return False
+
+
+def reopen(folder, timeout=6):
+    """Ask the lock owner to open its own URL. No extra HTTP endpoint."""
+    if os.environ.get("AIDA_NO_BROWSER"):
+        raise ValueError("This profile is already running. Automatic opening is disabled.")
+    deadline = time.monotonic()+timeout
+    with tempfile.TemporaryDirectory(dir=folder, prefix="request-") as tmp:
+        request = Path(tmp)/"open"
+        request.touch()
+        while time.monotonic()<deadline:
+            if (request.parent/"opened").exists():
+                print("Opened the running Aida workspace. Its model and profile are unchanged.")
+                return
+            if (request.parent/"manual").exists():
+                raise ValueError("Use the private address in the original Aida window. Check your default browser.")
+            time.sleep(.1)
+    raise ValueError("No browser response. Check the original Aida window. If terminal chat or an older version is running, close it and launch Aida again.")
+
+
+def handle_requests(folder, url):
+    # Coalesce simultaneous launches. Only rename existing signals, never
+    # accept a destination, command, or URL from the requesting process.
+    requests = []
+    for signal in folder.glob("request-*/open"):
+        try:
+            if time.time()-signal.stat().st_mtime > 6:
+                signal.unlink(missing_ok=True)
+            else:
+                requests.append(signal)
+        except OSError:
+            continue
+    if not requests:
+        return
+    opened = not os.environ.get("AIDA_NO_BROWSER") and open_tab(url)
+    for request in requests:
+        try:
+            request.rename(request.with_name("opened" if opened else "manual"))
+        except OSError:
+            pass  # requester exited
+
+
 def serve(cfg):
     import filelock
+    folder = launch_directory()
+    lock = mem.lock()
     try:
-        with mem.lock():
-            app=App(cfg)
-            server,url=make_server(app)
-            print("Aida is running locally. Keep this terminal open. Ctrl+C stops it.")
-            print("Private address for this session only:",url,flush=True)
-            if not os.environ.get("AIDA_NO_BROWSER"):
-                webbrowser.open(url)
-            try:
-                server.serve_forever()
-            except KeyboardInterrupt:
-                pass
-            finally:
-                server.server_close()
-                with app.guard:
-                    app.finish()
+        lock.acquire()
     except filelock.Timeout:
-        raise ValueError("Close the other Aida session for this profile.") from None
+        return reopen(folder)
+    try:
+        app=App(cfg)
+        server,url=make_server(app)
+        server.service_actions = lambda: handle_requests(folder, url)
+        try:
+            print("Aida is running locally. Keep this window open. Ctrl+C stops it.")
+            print("Closed the tab? Launch Aida again to reopen it.")
+            print("Private address for this session only:",url,flush=True)
+            if not os.environ.get("AIDA_NO_BROWSER") and not open_tab(url):
+                print("Could not open a browser. Copy the private address above into your browser.",flush=True)
+            server.serve_forever(poll_interval=.25)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.server_close()
+            with app.guard:
+                app.finish()
+    finally:
+        lock.release()
