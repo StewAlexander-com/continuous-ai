@@ -52,6 +52,10 @@ jobs:
       - name: Local browser speech policy (no model or audio device required)
         run: python test_browser_voice.py
 
+      - name: Browser launch, refresh and connection recovery
+        if: matrix.python-version == '3.12'
+        run: node --test local_ui/session.test.js
+
       - name: Install ripgrep (the :search engine)
         if: runner.os == 'Linux'
         run: |

@@ -1,0 +1,87 @@
+// Exercise the actual UI startup and submit handlers using only synthetic state.
+const assert=require("node:assert/strict");
+const vm=require("node:vm");
+const fs=require("node:fs");
+const path=require("node:path");
+const test=require("node:test");
+const source=fs.readFileSync(path.join(__dirname,"app.js"),"utf8");
+const turn=()=>new Promise(resolve=>setImmediate(resolve));
+
+async function page(store,hash="",mode="ok"){
+  const calls=[],elements=new Map();
+  const element=()=>({value:"",textContent:"",files:[],append(){},replaceChildren(){},
+    remove(){},setAttribute(){},click(){this.onclick?.()}});
+  const get=id=>{
+    if(!elements.has(id))elements.set(id,element());
+    return elements.get(id);
+  };
+  const location={hash};
+  const ctx={location,window:{addEventListener(){}},history:{replaceState(_,__,url){
+    assert.equal(url,"/"); location.hash="";
+  }},document:{
+    getElementById:get,createElement:element,
+    querySelectorAll:s=>s.includes("#send")?[get("send"),get("voice")]:[]
+  },sessionStorage:{
+    getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
+  },fetch:async (url,opts)=>{
+    const action=JSON.parse(opts.body).action;
+    calls.push([action,opts.headers["X-Aida"]]);
+    if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
+    const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
+    const data=action==="doctor"?{models:[],chat:"local",review:"local"}:
+      action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
+    return {status,ok:status===200,json:async()=>({data})};
+  }};
+  vm.runInNewContext(source,ctx);
+  await turn();
+  return {calls,get,location,online(){mode="ok"},async send(){
+    get("question").value="Synthetic draft";
+    get("composer").onsubmit({preventDefault(){}});
+    await turn();
+  }};
+}
+
+test("launch, reload and send once; a new launch replaces the old capability",async()=>{
+  const store=new Map();
+  const first=await page(store,"#fixture-one");
+  assert.equal(first.location.hash,"");
+  const reload=await page(store);
+  assert.equal(reload.get("send").disabled,false);
+  await reload.send();
+  assert.deepEqual(reload.calls.map(x=>x[0]),["doctor","voice","chat"]);
+  assert.ok(reload.calls.every(x=>x[1]==="fixture-one"));
+  assert.equal(reload.get("question").value,"");
+  const renewed=await page(store,"#fixture-two");
+  assert.equal(renewed.calls[0][1],"fixture-two");
+});
+test("no launch or expired authorization blocks submission; keep draft",async()=>{
+  for(const mode of ["bare","expired","expireOnSend"]){
+    const store=new Map();
+    const p=await page(store,mode==="bare"?"":"#fixture",mode);
+    await p.send();
+    assert.equal(store.size,0);
+    assert.equal(p.get("send").disabled,true);
+    assert.equal(p.get("question").value,"Synthetic draft");
+    assert.match(p.get("notice").textContent,/not connected/);
+    assert.equal(p.calls.filter(x=>x[0]==="chat").length,mode==="expireOnSend"?1:0);
+  }
+});
+test("manual reconnect only checks readiness; it never resends the draft",async()=>{
+  const p=await page(new Map(),"#fixture","offline");
+  await p.send();assert.equal(p.get("send").disabled,true);
+  p.online();p.get("reconnect").onclick();await turn();
+  assert.equal(p.get("send").disabled,false);
+  assert.equal(p.get("question").value,"Synthetic draft");
+  assert.equal(p.calls.some(x=>x[0]==="chat"),false);
+});
+test("loss during send leaves delivery uncertain without repeating the turn",async()=>{
+  const p=await page(new Map(),"#fixture","lost");
+  await p.send();
+  assert.equal(p.get("send").disabled,true);
+  assert.equal(p.get("reconnect").hidden,false);
+  assert.match(p.get("notice").textContent,/uncertain/);
+  p.online();p.get("reconnect").onclick();await turn();
+  assert.equal(p.get("send").disabled,false);
+  assert.equal(p.get("question").value,"Synthetic draft");
+  assert.equal(p.calls.filter(x=>x[0]==="chat").length,1);
+});

@@ -1,7 +1,16 @@
 "use strict";
 const $=id=>document.getElementById(id);
-const token=location.hash.slice(1);
-history.replaceState(null,"","/");
+// Keep the launch capability out of copied URLs and persistent localStorage.
+// A reload loses JS globals, but keeps this tab's origin-specific sessionStorage.
+const sessionKey="aida.launch";
+let token=location.hash.slice(1);
+let tabStorage=true;
+try{
+  if(token)sessionStorage.setItem(sessionKey,token);
+  else token=sessionStorage.getItem(sessionKey)||"";
+}catch{tabStorage=false}
+if(location.hash)history.replaceState(null,"","/");
+let connected=false;
 let state, pending=false, previewed;
 let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;
 function voiceStatus(msg){
@@ -75,10 +84,40 @@ function node(tag,text,cls){
   const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;
 }
 function notice(msg=""){$("notice").textContent=msg;$("notice").hidden=!msg}
+function connection(ready,message=""){
+  connected=ready;
+  $("reconnect").hidden=true;
+  for(const el of document.querySelectorAll("nav button,[data-tab],#voice,#voiceMode,#finish,#send,#document,#example")){
+    el.disabled=!ready;
+  }
+  if(!ready){
+    stopAudio(true);
+    $("model").textContent="Not connected";
+    notice(message);
+  }else if(!tabStorage){
+    notice("Tab storage is disabled. Keep the private launch link to reconnect after a reload.");
+  }else notice();
+}
+function disconnected(){
+  token="";
+  try{sessionStorage.removeItem(sessionKey)}catch{}
+  const msg="This tab is not connected. Open the full private link from Aida’s launch terminal. Keep this tab open to copy your draft.";
+  connection(false,msg);
+  return new Error(msg);
+}
 async function api(action,fields={}){
-  if(!token)throw Error("Reopen the private address in your terminal.");
-  const resp=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","X-Aida":token},body:JSON.stringify({action,...fields})});
-  const body=await resp.json();
+  if(!token)throw disconnected();
+  let resp,body;
+  try{
+    resp=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","X-Aida":token},body:JSON.stringify({action,...fields})});
+    if(resp.status!==403)body=await resp.json();
+  }catch{
+    const error=new Error("Connection lost. Delivery is uncertain. Retry checks the connection without repeating your request.");
+    connection(false,error.message);
+    $("reconnect").hidden=false;
+    throw error;
+  }
+  if(resp.status===403)throw disconnected();
   if(!resp.ok)throw Error(body.error||"Use the private address in the terminal.");
   if(body.data?.retry){
     resetChat();render(body.data);
@@ -167,7 +206,7 @@ $("example").onclick=()=>{$("question").value="Remember that I prefer short para
 $("document").onchange=()=>{$("filename").textContent=$("document").files[0]?.name||"";$("clear").hidden=!$("filename").textContent};
 $("clear").onclick=()=>{$("document").value="";$("document").onchange()};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
-$("composer").onsubmit=e=>{e.preventDefault();task(async()=>{
+$("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=>{
   const text=$("question").value.trim();if(!text)return;
   stopAudio(true);
   const file=$("document").files[0],payload=file?{file:await read(file),filename:file.name}:{};
@@ -180,8 +219,12 @@ $("composer").onsubmit=e=>{e.preventDefault();task(async()=>{
     if(typeof answer!=="string")showVoice(answer);
     if($("question").value.trim()===text)$("question").value="";
     $("clear").click();
-  }catch(err){reply.textContent="No answer received. Your draft is still available.";throw err}
-  finally{$("send").disabled=false;log.scrollTop=log.scrollHeight}
+  }catch(err){
+    if(!connected){user.remove();reply.remove();if($("welcome"))$("welcome").hidden=false}
+    else reply.textContent="No answer received. Your draft is still available.";
+    throw err;
+  }
+  finally{$("send").disabled=!connected;log.scrollTop=log.scrollHeight}
 })};
 $("finish").onclick=()=>task(async()=>{stopAudio(true);notice("Finishing the session…");render(await api("finish"));resetChat();notice("Session ended. Check Memory for saved changes.")});
 $("newfact").onsubmit=e=>{e.preventDefault();task(async()=>{render(await api("add",{text:$("fact").value,revision:state.revision}));$("fact").value="";resetChat();notice("Saved to local memory.")})};
@@ -212,7 +255,26 @@ $("restore").onclick=()=>task(async()=>{
  if(!confirm("Create a new local memory database? Your current database stays active."))return;
  notice(await api("import",{...await imported(),name:$("profile").value,confirmed:true}));$("key").value="";$("restore").disabled=true;
 });
-task(async()=>{
-  system(await api("doctor"));
-  showVoice(await api("voice",{command:"status"}));
-});
+async function connect(){
+  if(!token){disconnected();return}
+  connection(false,"Connecting to local Aida…");
+  try{
+    system(await api("doctor"));
+    try{
+      showVoice(await api("voice",{command:"status"}));
+      $("voice").hidden=false;
+    }catch(error){
+      // Old preview processes may serve updated static files before restart.
+      if(error.message!=="Unknown operation")throw error;
+      $("voice").hidden=true;
+    }
+    connection(true);
+  }catch(error){
+    if(token){
+      connection(false,"Aida is unavailable. Check the local launcher, then retry. "+error.message);
+      $("reconnect").hidden=false;
+    }
+  }
+}
+$("reconnect").onclick=connect;
+connect();
