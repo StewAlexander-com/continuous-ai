@@ -1,0 +1,208 @@
+"""Shared entry for native launchers. No model access for memory administration."""
+from pathlib import Path
+import argparse
+import importlib.util
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import time
+import yaml
+import localconfig
+
+ROOT = Path(__file__).resolve().parent
+BASE = ROOT / "config.yaml"
+
+
+def effective(model=None, path=BASE):
+    for file in (path, localconfig.local_path(path)):
+        if file.exists():
+            try:
+                raw = yaml.safe_load(file.read_text(encoding="utf-8"))
+            except yaml.YAMLError:
+                raise ValueError(f"Invalid YAML in {file.name}; no settings changed.") from None
+            if raw is not None and not isinstance(raw, dict):
+                raise ValueError(f"Expected settings in {file.name}")
+    cfg = localconfig.load(path)
+    if model:
+        cfg["model_name"] = cfg["base_model"] = model
+    if cfg.get("inference_backend") not in ("ollama", "openai_compat"):
+        raise ValueError("Unknown inference backend")
+    for key in ("model_name", "base_model"):
+        if not isinstance(cfg.get(key), str) or not cfg[key].strip() or cfg[key].startswith("-"):
+            raise ValueError("Check " + key + " in local settings")
+    return cfg
+
+
+def installed(cfg):
+    from llm import create_backend_from_config, _assert_local_ollama_host
+    if cfg["inference_backend"] == "ollama":
+        _assert_local_ollama_host()
+        import ollama
+        return [m.model for m in ollama.Client(timeout=3).list().models]
+    backend = create_backend_from_config(cfg)
+    with backend._client() as client:
+        r = client.get(backend.base_url + "/models", headers=backend._headers(), timeout=3)
+        r.raise_for_status()
+        return [item["id"] for item in r.json()["data"]]
+
+
+def available(tag, names):
+    return tag in names or (":" not in tag and tag + ":latest" in names)
+
+
+def diagnostics(cfg):
+    import inputsafe
+    report = dict(system=platform.system(), python=platform.python_version(),
+                  backend=cfg["inference_backend"], chat=cfg["model_name"],
+                  review=cfg["base_model"], free_GiB=shutil.disk_usage(ROOT).free // 2**30,
+                  input=inputsafe.format_readline_status_lines(),
+                  readers={x: bool(importlib.util.find_spec(x)) for x in ("fitz", "docx")},
+                  models=[])
+    try:
+        import psutil
+        report["available_RAM_GiB"] = round(psutil.virtual_memory().available / 2**30, 1)
+    except (ImportError, OSError):
+        report["available_RAM_GiB"] = "Indeterminate"
+    try:
+        report["models"] = names = installed(cfg)
+        missing = [m for m in dict.fromkeys([report["chat"], report["review"]])
+                   if not available(m, names)]
+        report["status"] = "Missing: " + ", ".join(missing) if missing else "Models available"
+    except Exception as e:
+        report["status"] = ("Model list indeterminate (" + type(e).__name__ +
+                            "). Start Ollama locally or check the configured server.")
+    return report
+
+
+def save_models(chat, review, path=BASE):
+    import tempfile
+    effective(path=path)
+    local = localconfig.local_path(path)
+    data = yaml.safe_load(local.read_text(encoding="utf-8")) if local.exists() else {}
+    data = dict(data or {}, model_name=chat, base_model=review)
+    with tempfile.NamedTemporaryFile(mode="w", dir=local.parent, delete=False,
+                                    encoding="utf-8") as tmp:
+        tmp.write(localconfig.HEADER + "\n" + yaml.safe_dump(data, sort_keys=False))
+    os.replace(tmp.name, local)
+    print("Saved chat and review models in config.local.yaml")
+
+
+def prepare(cfg, choose=False):
+    if cfg["inference_backend"] == "ollama":
+        from llm import _assert_local_ollama_host
+        _assert_local_ollama_host()
+        try:
+            installed(cfg)
+        except ConnectionError:
+            if not shutil.which("ollama"):
+                raise ValueError("Install Ollama or configure a local compatible server.")
+            subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+            for _ in range(30):
+                try:
+                    installed(cfg)
+                    break
+                except ConnectionError:
+                    time.sleep(0.5)
+    names = installed(cfg)
+    chat, review = cfg["model_name"], cfg["base_model"]
+    if choose:
+        info = diagnostics(cfg)
+        print("Available memory (GiB):", info["available_RAM_GiB"], " Free disk (GiB):", info["free_GiB"])
+        print("Installed:", ", ".join(names) or "none")
+        print("1  Lightweight: llama3.2 for both roles (lower resource use, may be less capable)")
+        print("2  Standard: qwen3:30b-a3b + gemma3:4b (large download if missing)")
+        print("3  Installed model    4  Custom pair    Enter  Keep current:", chat, review)
+        answer = input("Choose 1–4, or q to cancel: ").strip()
+        if answer == "1":
+            chat = review = "llama3.2"
+        elif answer == "2":
+            chat, review = "qwen3:30b-a3b", "gemma3:4b"
+        elif answer == "3":
+            chat = review = input("Exact installed name: ").strip()
+            if chat not in names:
+                raise ValueError("Not installed. No changes.")
+        elif answer == "4":
+            chat = input("Chat model: ").strip()
+            review = input("Review model (blank = same): ").strip() or chat
+        elif answer:
+            raise ValueError("Cancelled. No settings changed.")
+    for tag in dict.fromkeys([chat, review]):
+        if not tag or tag.startswith("-") or any(c.isspace() for c in tag):
+            raise ValueError("Invalid model name")
+        if not available(tag, names):
+            if cfg["inference_backend"] != "ollama":
+                raise ValueError("Load " + tag + " on the configured local server first.")
+            print("Download size unknown; free GiB:", shutil.disk_usage(ROOT).free // 2**30)
+            if not sys.stdin.isatty() or input("Download " + tag + "? [y/N] ").lower() != "y":
+                raise ValueError("No download started. Run setup to choose another model.")
+            subprocess.run(["ollama", "pull", tag], check=True)
+    if choose and answer:
+        save_models(chat, review)
+
+
+def main(argv):
+    os.chdir(ROOT)
+    p = argparse.ArgumentParser(add_help=False)
+    p.add_argument("--model")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--profile")
+    args, rest = p.parse_known_args(argv)
+    if args.profile:
+        from memory_service import profile_path
+        selected = profile_path(args.profile)
+        if not selected.is_dir():
+            raise ValueError("Unknown profile; import into a new profile first.")
+        os.environ["SEEDLING_DB_PATH"] = str(selected)
+        import storage
+        storage._DB_PATH = selected
+    cmd = rest[0] if rest else "chat"
+    if cmd in ("help","--help","-h") and not args.dry_run:
+        print("Aida: chat | web | setup | doctor | status | memory [list|why|add|edit|forget|export|inspect|import] | snapshot | fresh")
+        print("Use --profile NAME for a separate imported memory database. Run memory -h for options.")
+        return
+    if cmd in ("memory", "status", "snapshot", "forget") and not args.dry_run:
+        if cmd in ("memory", "status", "forget"):
+            import memory_service
+            return memory_service.cli(rest)
+        return subprocess.call([sys.executable, "seedling.py", cmd])
+    cfg = effective(args.model)
+    if args.dry_run:
+        print(cfg["inference_backend"], cfg["model_name"], cfg["base_model"])
+        return
+    if cmd in ("doctor", "repair"):
+        for key, value in diagnostics(cfg).items():
+            print(key + ":", value)
+        return
+    if cmd == "setup":
+        return prepare(cfg, choose=True)
+    if cmd == "web":
+        import local_ui
+        return local_ui.serve(cfg)
+    if cmd in ("smoke", "confab-eval") and cfg["inference_backend"] != "ollama":
+        raise ValueError("These live tests require Ollama; results indeterminate.")
+    if cmd in ("chat", "fresh", "bench", "smoke", "confab-eval"):
+        prepare(cfg)
+    if cmd == "fresh":
+        rest = ["chat", "--fresh", *rest[1:]]
+    if cmd in ("smoke", "confab-eval"):
+        script = "smoke_test.py" if cmd == "smoke" else "eval_confabulation.py"
+        return subprocess.call([sys.executable, script, "--model", cfg["model_name"]])
+    from contextlib import nullcontext
+    import memory_service
+    from filelock import Timeout
+    try:
+        with memory_service.lock() if cmd in ("chat","fresh") else nullcontext():
+            return subprocess.call([sys.executable, "seedling.py", *(rest or ["chat"]),
+                                    *(["--model", args.model] if args.model else [])])
+    except Timeout:
+        raise ValueError("This profile is open elsewhere. Close that session first.") from None
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (ValueError, OSError, EOFError, subprocess.CalledProcessError) as exc:
+        sys.exit(str(exc) or "Setup cancelled.")

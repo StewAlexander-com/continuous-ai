@@ -746,7 +746,7 @@ def _split_glob_path_tail(tail: str) -> tuple[str, str | None] | None:
     if not glob_indices:
         return None
     glob_idx = glob_indices[-1]
-    path = " ".join(tokens[: glob_idx + 1])
+    path = tail[:list(re.finditer(r"\S+", tail))[glob_idx].end()]
     question = " ".join(tokens[glob_idx + 1 :]).strip() or None
     return path, question
 
@@ -799,6 +799,20 @@ def _parse_plain_read_tail(tail: str) -> tuple[str, str | None]:
     if not tail:
         return "", None
     if tail[0] in "\"'":
+        # A quoted literal is not shell code. Preserve UNC separators and
+        # ordinary apostrophes in trailing prose; retain shlex concatenation
+        # for the internally escaped single-quote form.
+        end = tail.find(tail[0], 1)
+        if end < 0:
+            return "", None
+        if end == len(tail)-1 or tail[end+1].isspace():
+            remainder = tail[end+1:].strip()
+            if remainder.startswith(("'", '"')):
+                try:
+                    remainder = " ".join(shlex.split(remainder))
+                except ValueError:
+                    pass
+            return tail[1:end], remainder or None
         try:
             parts = shlex.split(tail)
         except ValueError:
@@ -813,10 +827,13 @@ def _parse_plain_read_tail(tail: str) -> tuple[str, str | None]:
     if glob_split:
         return glob_split
 
+    if _path_valid_for_read(tail) and not _has_glob_metachars(tail):
+        return tail, None
     path_part, trailing_q = _split_trailing_read_question(tail)
     tokens = path_part.split()
+    spans = list(re.finditer(r"\S+", path_part))
     for i in range(len(tokens), 0, -1):
-        candidate = " ".join(tokens[:i])
+        candidate = path_part[:spans[i-1].end()]
         if _path_valid_for_read(candidate):
             extra_q = " ".join(tokens[i:]).strip()
             parts = [p for p in (extra_q, trailing_q) if p]

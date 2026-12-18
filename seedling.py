@@ -2117,7 +2117,7 @@ def cmd_chat(config: dict, fresh: bool = False) -> None:
         ui.release_canvas()
 
 
-def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
+def build_chat_session(config: dict, fresh=False, signals=False):
     """Interactive loop. Canvas apply/release is owned by cmd_chat()."""
     from mcm import MCM
     from critic import CriticInstance
@@ -2129,7 +2129,7 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
     mcm = MCM(
         adapter_version=config.get("adapter_version", 0),
         base_model=config.get("base_model", "llama3.2"),
-        install_signal_handlers=True,
+        install_signal_handlers=signals,
     )
     critic = CriticInstance(
         backend=config.get("critic_backend", "local"),
@@ -2178,6 +2178,12 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
         background_max_deferral_s=config.get("background_max_deferral_s", 120.0),
         background_num_predict=config.get("background_num_predict", 512),
     )
+    return session, mcm, llm
+
+
+def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
+    session, mcm, llm = build_chat_session(config, fresh, signals=True)
+    critic = session.critic
 
     print("\n" + "="*60)
     print("  SEEDLING — Local AI Continuity Runtime")
