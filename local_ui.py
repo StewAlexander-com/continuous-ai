@@ -13,6 +13,7 @@ import webbrowser
 import bootstrap
 import memory_service as mem
 import memory_transfer as transfer
+import voicelayer as voice
 
 
 class App:
@@ -20,17 +21,76 @@ class App:
         self.cfg = dict(cfg, critic_backend="local")
         self.session = None
         self.guard = threading.Lock()
+        self.prefs = voice.default_prefs()
+        self.utterance = None
+        self.has_document = False
+        self.synth = threading.Lock()
+
+    def voice_result(self, text, spoken=None, note=""):
+        """Expose only an opaque handle to the last approved utterance."""
+        self.utterance = (secrets.token_hex(16), spoken) if spoken else None
+        return dict(text=text, enabled=self.prefs["enabled"], mode=self.prefs["verbosity"],
+                    clip=self.utterance[0] if spoken else None, note=note)
+
+    def voice_command(self, command):
+        if command == "on":
+            if os.getenv("AIDA_VOICE") == "0" or self.cfg.get("voice_enabled") is False:
+                raise ValueError("Local voice is disabled in Aida settings.")
+            if not voice.say_available() and not (
+                    str(self.cfg.get("tts_engine", "say")).strip().lower() == "kokoro"
+                    and voice.kokoro_available(
+                        self.cfg.get("kokoro_model_path", voice.DEFAULT_KOKORO_MODEL),
+                        self.cfg.get("kokoro_voices_path", voice.DEFAULT_KOKORO_VOICES))):
+                raise ValueError("No local speech engine found. Install Kokoro with setup_voice.sh.")
+            self.prefs["enabled"] = True
+            return self.voice_result(voice.RESUME_CONFIRM, voice.RESUME_CONFIRM)
+        if command == "off":
+            self.prefs["enabled"] = False
+        elif command in voice.VERBOSITY_PROFILES:
+            self.prefs["verbosity"] = command
+        elif command == "quiet":
+            kind = self.prefs.get("_last_kind")
+            if kind:
+                voice.teach_mute(self.prefs, kind)
+            return self.voice_result("Muted: " + kind if kind else "Nothing spoken yet.")
+        elif command != "status":
+            raise ValueError("Choose on, off, terse, normal or chatty.")
+        status = "on · " + self.prefs["verbosity"] if self.prefs["enabled"] else "off"
+        return self.voice_result("Voice " + status)
+
+    def audio(self, clip):
+        if not self.utterance or clip != self.utterance[0] or not self.prefs["enabled"]:
+            raise ValueError("This voice clip is no longer available.")
+        current = self.utterance
+        if not self.synth.acquire(blocking=False):
+            raise ValueError("Voice is still preparing. Try Replay in a moment.")
+        try:
+            raw, engine = voice.render_wav(current[1], self.cfg)
+            if self.utterance is not current:
+                raise ValueError("Playback cancelled.")
+            self.prefs["_last_kind"] = voice.classify_kind(current[1])
+            return dict(wav=base64.b64encode(raw).decode(), engine=engine)
+        finally:
+            self.synth.release()
 
     def finish(self):
+        self.utterance = None
         if self.session:
             self.session.end()
             self.session = None
+        self.has_document = False
 
     def state(self):
         return mem.describe(mem.load())
 
     def call(self, body):
         action = body["action"]
+        if action == "voice":
+            if body["command"] == "status":
+                return dict(enabled=self.prefs["enabled"], mode=self.prefs["verbosity"], clip=None)
+            return self.voice_command(body["command"])
+        if action == "audio":
+            return self.audio(body.get("clip"))
         if action == "state":
             return self.state()
         if action == "doctor":
@@ -73,6 +133,16 @@ class App:
             text = sanitize_input(body["text"])[0].strip()
             if not text:
                 raise ValueError("Enter a question.")
+            self.utterance = None
+            if body.get("voiceUI") and not body.get("file"):
+                low = text.lower()
+                intent = voice.detect_voice_intent(text)
+                if intent:
+                    return self.voice_command("on" if intent == "speak" else "off")
+                if low == ":quiet":
+                    return self.voice_command("quiet")
+                if low == ":voice" or low.startswith(":voice "):
+                    return self.voice_command(low[6:].strip() or "status")
             if body.get("file"):
                 import filereader
                 filename = body["filename"]
@@ -96,7 +166,14 @@ class App:
                 session, _, _ = build_chat_session(self.cfg)
                 session.start()
                 self.session = session
-            return self.session.chat(text)
+            self.has_document |= bool(body.get("file"))
+            answer = self.session.chat(text)
+            if not body.get("voiceUI"):
+                return answer
+            from seedling import route_final_voice
+            spoken, note = route_final_voice(answer, self.session, self.prefs,
+                                             {"text": self.has_document})
+            return self.voice_result(answer, spoken, note)
         raise ValueError("Unknown operation")
 
 
@@ -113,7 +190,7 @@ def make_server(app):
             self.send_header("Cache-Control","no-store")
             self.send_header("Referrer-Policy","no-referrer")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+                             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.send_header("Content-Length",str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -136,6 +213,9 @@ def make_server(app):
                 if not 0<n<8_000_000:
                     return self.reply(413,{"error":"File too large. Limit: 5 MB."})
                 body=json.loads(self.rfile.read(n))
+                # Rendering runs separately so Stop, mute and text remain responsive.
+                if body.get("action") == "audio":
+                    return self.reply(200,{"data":app.audio(body.get("clip"))})
                 if not app.guard.acquire(blocking=False):
                     return self.reply(409,{"error":"Aida is busy. Wait for the current task."})
                 try:

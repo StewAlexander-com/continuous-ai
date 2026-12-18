@@ -841,23 +841,10 @@ def _session_caution_band(session) -> int:
     return int(band) if band is not None else 0
 
 
-def _dispatch_voice_after_reply(
-    response: str,
-    session,
-    voice_prefs: dict,
-    read_state: dict,
-    *,
-    voice_speak,
-) -> None:
-    """Post-stream voice: speak immediately on the final text, then log notes.
-
-    Hardened #10: TTS dispatches before dim audit lines so audio overlaps the
-    moment the user is reading — always on the locked final response string.
-    Turn weight (light greeting vs substantive) shapes speak preference only;
-    the floor still decides hard silence.
-    """
+def route_final_voice(response, session, voice_prefs, read_state):
+    """One policy for terminal and browser; neither speaks provisional tokens."""
     if not voice_prefs.get("enabled") or response.startswith("[memory"):
-        return
+        return None, ""
     last_user = ""
     try:
         for m in reversed(getattr(session, "_messages", []) or []):
@@ -871,7 +858,7 @@ def _dispatch_voice_after_reply(
         turn_weight = _voice.classify_turn_weight(last_user)
     except Exception:
         turn_weight = "standard"
-    spoken, note = voicelayer.route(
+    return voicelayer.route(
         replcmds.strip_offers(response),
         voice_prefs,
         from_read=bool(read_state.get("text")),
@@ -880,6 +867,17 @@ def _dispatch_voice_after_reply(
         caution_band=_session_caution_band(session),
         turn_weight=turn_weight,
     )
+
+
+def _dispatch_voice_after_reply(
+    response: str,
+    session,
+    voice_prefs: dict,
+    read_state: dict,
+    *,
+    voice_speak,
+) -> None:
+    spoken, note = route_final_voice(response, session, voice_prefs, read_state)
     if spoken:
         voice_speak(spoken)
         voice_prefs["speak_count"] = voice_prefs.get("speak_count", 0) + 1

@@ -15,6 +15,11 @@
 ::placeholder{color:var(--muted);opacity:1}
 ::selection{background:#a9d6f6;color:var(--bg)}
 #model,.card small{color:var(--mint)}
+.voiceBar,#voice{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.voiceBar #voiceMode{width:auto;padding:8px;margin:0;font-size:14px}
+#voice[aria-pressed=true]{background:var(--surf);color:white;border-color:#67d3ff}
+#voice[aria-pressed=false] .waves,#voice[aria-pressed=true] .muted{display:none}
+#voiceStatus{color:var(--muted);font-size:14px;margin-top:8px}
 #messages,pre{scrollbar-color:#67818f var(--bg)}
 #composer:focus-within{border-color:#67d3ff}
 #composer textarea:focus{outline:none}
@@ -71,6 +76,8 @@ dt{font-weight:600}
 summary{cursor:pointer}
 button[hidden],[hidden]{display:none!important}
 @media(max-width:630px){
+.voiceBar button{padding:8px 9px}
+.voiceBar{gap:6px}
 header{flex-wrap:wrap;gap:4px}
 nav{order:3;width:100%;justify-content:space-between;gap:0}
 nav button{padding:8px 6px;font-size:13px}

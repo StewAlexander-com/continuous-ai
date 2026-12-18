@@ -3,6 +3,74 @@ const $=id=>document.getElementById(id);
 const token=location.hash.slice(1);
 history.replaceState(null,"","/");
 let state, pending=false, previewed;
+let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;
+function voiceStatus(msg){
+  $("voiceStatus").textContent=msg;
+  $("voiceStatus").hidden=!msg;
+}
+function stopAudio(discard=false){
+  voiceEpoch++;
+  if(player){player.pause();player.currentTime=0}
+  if(discard){
+    if(audioURL)URL.revokeObjectURL(audioURL);
+    player=null;clip=null;audioURL=null;engine="";
+  }
+  $("playback").hidden=!clip;
+  $("playback").textContent="Replay";
+  voiceStatus(speaking?"Voice on · Eligible replies only":"");
+}
+async function playClip(){
+  if(!clip||!speaking)return;
+  const epoch=++voiceEpoch;
+  $("playback").hidden=false;
+  $("playback").textContent="Stop";
+  try{
+    if(!player){
+      voiceStatus("Preparing local voice…");
+      const data=await api("audio",{clip});
+      if(epoch!==voiceEpoch)return;
+      engine=data.engine;
+      const bytes=Uint8Array.from(atob(data.wav),c=>c.charCodeAt(0));
+      audioURL=URL.createObjectURL(new Blob([bytes],{type:"audio/wav"}));
+      player=new Audio(audioURL);
+    }
+    player.onended=()=>{
+      if(epoch!==voiceEpoch)return;
+      $("playback").textContent="Replay";
+      voiceStatus(engine+" · Finished");
+    };
+    await player.play();
+    if(epoch===voiceEpoch)voiceStatus(engine+" · Speaking");
+  }catch(e){
+    if(epoch!==voiceEpoch)return;
+    $("playback").textContent="Replay";
+    voiceStatus(e.name==="NotAllowedError"?"Press Replay to allow audio.":e.message);
+  }
+}
+function showVoice(result){
+  if(muteQueued)return;
+  speaking=result.enabled;stopAudio(true);
+  $("voice").setAttribute("aria-pressed",String(speaking));
+  $("voiceTitle").textContent=speaking?"Voice on":"Voice off";
+  $("voiceMode").hidden=!speaking;
+  $("voiceMode").value=result.mode;
+  clip=result.clip;
+  if(clip)playClip();
+  else if(speaking)voiceStatus(result.note?result.note.replace(/^\[voice: |\]$/g,""):"Voice on · Eligible replies only");
+}
+$("playback").onclick=()=>$("playback").textContent==="Stop"?stopAudio():playClip();
+function setVoice(command){
+  stopAudio(true);
+  if(pending&&command==="off"){
+    muteQueued=true;
+    $("voiceTitle").textContent="Muting…";
+    return;
+  }
+  task(async()=>showVoice(await api("voice",{command})));
+}
+$("voice").onclick=()=>setVoice(speaking?"off":"on");
+$("voiceMode").onchange=()=>setVoice($("voiceMode").value);
+window.addEventListener("pagehide",()=>stopAudio(true));
 function node(tag,text,cls){
   const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;
 }
@@ -21,12 +89,20 @@ async function api(action,fields={}){
 async function task(fn){
   if(pending)return notice("Wait for the current operation.");
   pending=true;notice();
-  try{await fn()}catch(e){notice(e.message)}finally{pending=false}
+  try{await fn()}catch(e){notice(e.message)}finally{
+    if(muteQueued){
+      muteQueued=false;
+      try{showVoice(await api("voice",{command:"off"}))}
+      catch(e){muteQueued=true;notice("Playback muted locally. "+e.message)}
+    }
+    pending=false;
+  }
 }
 function button(label,fn){
   const el=node("button",label);el.onclick=()=>task(fn);return el;
 }
 function resetChat(){
+  stopAudio(true);
   $("messages").replaceChildren($("welcome")||node("p","Ready for a new conversation.","hint"));
   $("messages").firstChild.hidden=false;
 }
@@ -76,6 +152,7 @@ function system(d){
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>task(async()=>{
   const tab=b.dataset.tab;
+  if(tab!=="chat")stopAudio(true);
   document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==tab);
   document.querySelectorAll("nav button").forEach(n=>n.dataset.tab===tab?n.setAttribute("aria-current","page"):n.removeAttribute("aria-current"));
   if(tab==="memory"||tab==="transfer")render(await api("state"));
@@ -92,18 +169,21 @@ $("clear").onclick=()=>{$("document").value="";$("document").onchange()};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
 $("composer").onsubmit=e=>{e.preventDefault();task(async()=>{
   const text=$("question").value.trim();if(!text)return;
+  stopAudio(true);
   const file=$("document").files[0],payload=file?{file:await read(file),filename:file.name}:{};
   const user=node("div",(file?file.name+"\n":"")+text,"bubble mine"),reply=node("div","Aida is reading…","bubble");
   const log=$("messages");if($("welcome"))$("welcome").hidden=true;
   log.append(user,reply);log.scrollTop=log.scrollHeight;$("send").disabled=true;
   try{
-    reply.textContent=await api("chat",{text,...payload});
+    const answer=await api("chat",{text,...payload,voiceUI:true});
+    reply.textContent=typeof answer==="string"?answer:answer.text;
+    if(typeof answer!=="string")showVoice(answer);
     if($("question").value.trim()===text)$("question").value="";
     $("clear").click();
   }catch(err){reply.textContent="No answer received. Your draft is still available.";throw err}
   finally{$("send").disabled=false;log.scrollTop=log.scrollHeight}
 })};
-$("finish").onclick=()=>task(async()=>{notice("Finishing the session…");render(await api("finish"));resetChat();notice("Session ended. Check Memory for saved changes.")});
+$("finish").onclick=()=>task(async()=>{stopAudio(true);notice("Finishing the session…");render(await api("finish"));resetChat();notice("Session ended. Check Memory for saved changes.")});
 $("newfact").onsubmit=e=>{e.preventDefault();task(async()=>{render(await api("add",{text:$("fact").value,revision:state.revision}));$("fact").value="";resetChat();notice("Saved to local memory.")})};
 $("refresh").onclick=()=>task(async()=>system(await api("doctor")));
 $("save").onclick=()=>task(async()=>{
@@ -132,4 +212,7 @@ $("restore").onclick=()=>task(async()=>{
  if(!confirm("Create a new local memory database? Your current database stays active."))return;
  notice(await api("import",{...await imported(),name:$("profile").value,confirmed:true}));$("key").value="";$("restore").disabled=true;
 });
-task(async()=>{system(await api("doctor"))});
+task(async()=>{
+  system(await api("doctor"));
+  showVoice(await api("voice",{command:"status"}));
+});

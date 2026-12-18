@@ -585,6 +585,44 @@ def _play_and_cleanup(wav_path: str) -> bool:
     return False
 
 
+def render_wav(text: str, config: dict) -> tuple[bytes, str]:
+    """Render an already routed utterance for local browser playback, never OS playback."""
+    import io
+    from pathlib import Path
+    safe = _say_sanitize(text)
+    if not safe or floor_blocks(text)[0]:
+        raise ValueError("This reply is text only.")
+    engine = str(config.get("tts_engine", "say")).strip().lower()
+    voice = config.get("tts_voice")
+    if engine == "kokoro":
+        model_path = config.get("kokoro_model_path", DEFAULT_KOKORO_MODEL)
+        voices_path = config.get("kokoro_voices_path", DEFAULT_KOKORO_VOICES)
+        if kokoro_available(model_path, voices_path):
+            try:
+                import soundfile as sf
+                model = _get_kokoro(model_path, voices_path)
+                if model is not None:
+                    name = voice or DEFAULT_KOKORO_VOICE
+                    samples, rate = model.create(safe, voice=name, speed=1.0, lang="en-us")
+                    output = io.BytesIO()
+                    sf.write(output, samples, rate, format="WAV", subtype="PCM_16")
+                    return output.getvalue(), "Kokoro · " + name
+            except Exception:
+                pass  # Same local fallback as speak(); a Kokoro ID is not a say voice.
+        voice = None
+    if say_available():
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "speech.wav"
+            name = voice or os.environ.get("AIDA_VOICE_NAME")
+            args = ["say", "-o", str(path), "--file-format=WAVE", "--data-format=LEI16@22050"]
+            if name:
+                args.extend(["-v", name])
+            subprocess.run(args, input=safe, text=True, check=True, timeout=30,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return path.read_bytes(), "macOS · " + (name or "System voice")
+    raise ValueError("No local voice available. Install Kokoro using setup_voice.sh.")
+
+
 def speak_kokoro(text: str, *, voice: str = DEFAULT_KOKORO_VOICE,
                  model_path: str = DEFAULT_KOKORO_MODEL,
                  voices_path: str = DEFAULT_KOKORO_VOICES,
