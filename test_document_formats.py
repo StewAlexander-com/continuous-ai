@@ -200,7 +200,12 @@ class Formats(unittest.TestCase):
         doc = Document()
         doc.sheets[0].tables[0].write(0,0,FACT)
         doc.save(self.root/"sheet.numbers")
-        self.assertIn(FACT,self.read("sheet.numbers")[0])
+        # Keep a reference so garbage collection cannot hide an open upload.
+        opened = Document(self.root/"sheet.numbers")
+        with patch("numbers_parser.Document", return_value=opened):
+            self.assertIn(FACT, self.read("sheet.numbers")[0])
+        self.assertIsNone(opened._model.objects._iwork._zipf.fp)
+        (self.root/"sheet.numbers").unlink()
 
 
 if __name__ == "__main__":

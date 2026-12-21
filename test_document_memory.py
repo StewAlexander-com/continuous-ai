@@ -500,9 +500,9 @@ class DocumentMemory(unittest.TestCase):
                 self.assertTrue(belief.contested)
                 new = self.start()
                 new.chat("How many transits did Cedarglass record?")
-                self.assertIn("731", new.llm.chat.call_args.kwargs["messages"][0]["content"])
+                self.assertIn(belief.text, new.llm.chat.call_args.kwargs["messages"][0]["content"])
                 self.assertEqual(len(new.mcm.quarantine_source(belief.source)), 1)
-                self.assertNotIn("731", self.start()._messages[0]["content"])
+                self.assertNotIn(belief.text, self.start()._messages[0]["content"])
                 if name.endswith(".docx"):
                     offered = app.session._document_choice.call_args.args[0][-1]["content"]
                     self.assertIn("A second Word observation", offered)

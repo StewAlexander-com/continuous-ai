@@ -15,6 +15,10 @@ def numbers(path, progress):
     if progress:
         progress("Opening Numbers workbook")
     book = Document(path)
+    # The pinned numbers-parser loads all objects eagerly but keeps the ZIP
+    # in a reference cycle and has no public close(). Release the upload
+    # before yielding any rows so Windows can remove it even on cancellation.
+    book._model.objects._iwork._zipf.close()
     for i, sheet in enumerate(book.sheets, 1):
         for table in sheet.tables:
             rows = ((j, enumerate(row, 1)) for j, row in enumerate(table.rows(values_only=True), 1))
