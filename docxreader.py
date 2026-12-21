@@ -2,8 +2,7 @@
 
 Uses python-docx to extract paragraphs, headings, and tables from Office Open
 XML packages. Layout, images, and embedded objects are not invented — missing
-text is refused plainly. Legacy ``.doc`` (Word 97–2003) is out of scope;
-convert to ``.docx`` or PDF first.
+text is refused plainly. Legacy .doc conversion lives in office_readers.
 """
 from __future__ import annotations
 
@@ -13,9 +12,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-DEFAULT_DOCX_MAX_PARAS = 20_000
-DEFAULT_DOCX_MAX_TABLES = 500
-MIN_EXTRACTABLE_CHARS = 20
+DEFAULT_DOCX_MAX_PARAS = -1
+DEFAULT_DOCX_MAX_TABLES = -1
+MIN_EXTRACTABLE_CHARS = 1
 
 
 @dataclass(frozen=True)
@@ -60,17 +59,20 @@ def _looks_like_docx_zip(path: Path) -> bool:
         return False
 
 
-def _paragraph_lines(doc, *, cap: int) -> tuple[list[str], int, bool]:
+def _paragraph_lines(doc, *, cap: int, progress=None, evidence=None) -> tuple[list[str], int, bool]:
     """Collect non-empty paragraph texts up to ``cap``. Returns (lines, total, truncated)."""
     lines: list[str] = []
     total = 0
     truncated = False
-    for para in doc.paragraphs:
+    paragraphs = doc.paragraphs
+    for index, para in enumerate(paragraphs):
+        if progress:
+            progress("Reading Word paragraphs", index, len(paragraphs), "paragraphs")
         text = (para.text or "").strip()
         if not text:
             continue
         total += 1
-        if len(lines) >= cap:
+        if 0 <= cap <= len(lines):
             truncated = True
             continue
         style = ""
@@ -81,21 +83,28 @@ def _paragraph_lines(doc, *, cap: int) -> tuple[list[str], int, bool]:
         except Exception:
             style = ""
         lines.append(f"{style}{text}")
+        if evidence is not None:
+            evidence.append((f"paragraph {index+1}", text))
+    if progress and paragraphs:
+        progress("Reading Word paragraphs", len(paragraphs), len(paragraphs), "paragraphs")
     return lines, total, truncated
 
 
-def _table_blocks(doc, *, cap: int) -> tuple[list[str], int, bool]:
+def _table_blocks(doc, *, cap: int, progress=None, evidence=None) -> tuple[list[str], int, bool]:
     """Format tables as TSV-like blocks. Returns (blocks, total, truncated)."""
     blocks: list[str] = []
     total = 0
     truncated = False
-    for table in doc.tables:
+    tables = doc.tables
+    for table in tables:
+        if progress:
+            progress("Reading Word tables", total, len(tables), "tables")
         total += 1
-        if len(blocks) >= cap:
+        if 0 <= cap <= len(blocks):
             truncated = True
             continue
         rows: list[str] = []
-        for row in table.rows:
+        for row_no, row in enumerate(table.rows, 1):
             cells = []
             for cell in row.cells:
                 cell_text = " ".join(
@@ -105,16 +114,20 @@ def _table_blocks(doc, *, cap: int) -> tuple[list[str], int, bool]:
             # Skip fully empty rows.
             if any(cells):
                 rows.append("\t".join(cells))
+                if evidence is not None:
+                    evidence.append((f"table {total}, row {row_no}", " | ".join(cells)))
         if not rows:
             continue
         blocks.append(
             f"--- Table {len(blocks) + 1} ({len(rows)} row(s)) ---\n"
             + "\n".join(rows)
         )
+    if progress and tables:
+        progress("Reading Word tables", total, total, "tables")
     return blocks, total, truncated
 
 
-def extract_docx(path: Path, *, opts: DocxOptions | None = None) -> tuple[bool, str, str]:
+def extract_docx(path: Path, *, opts: DocxOptions | None = None, progress=None, sources=None) -> tuple[bool, str, str]:
     """Extract text from a user-named .docx. Returns (ok, name_or_err, text)."""
     options = opts or DocxOptions()
     name = path.name
@@ -141,10 +154,11 @@ def extract_docx(path: Path, *, opts: DocxOptions | None = None) -> tuple[bool, 
                            "encrypted Word files. Decrypt it or export to PDF/text."), ""
         return False, f"Cannot open {name} as a .docx: {e}", ""
 
-    para_cap = max(1, options.max_paragraphs)
-    table_cap = max(0, options.max_tables)
-    para_lines, para_total, para_trunc = _paragraph_lines(doc, cap=para_cap)
-    table_blocks, table_total, table_trunc = _table_blocks(doc, cap=table_cap)
+    evidence = [] if sources is not None else None
+    para_cap = options.max_paragraphs
+    table_cap = options.max_tables
+    para_lines, para_total, para_trunc = _paragraph_lines(doc, cap=para_cap, progress=progress, evidence=evidence)
+    table_blocks, table_total, table_trunc = _table_blocks(doc, cap=table_cap, progress=progress, evidence=evidence)
 
     body_parts: list[str] = []
     if para_lines:
@@ -191,11 +205,15 @@ def extract_docx(path: Path, *, opts: DocxOptions | None = None) -> tuple[bool, 
             "docx_max_tables in config.yaml, or attach an excerpt.]"
         )
 
+    if sources is not None:
+        from document_memory import Source
+        sources.append(Source(name, blocks=tuple(evidence), author=author,
+                              partial=para_trunc or table_trunc))
     return True, name, "\n".join(header_lines) + "\n\n" + body
 
 
 def load_docx(path_str: str, max_mb: int | None = None,
-              opts: DocxOptions | None = None) -> tuple[bool, str, str]:
+              opts: DocxOptions | None = None, progress=None, sources=None) -> tuple[bool, str, str]:
     """Validate + extract a user-named .docx. Size check mirrors load_file()."""
     _DEFAULT_MAX_MB = 50
     if not path_str or not path_str.strip():
@@ -213,14 +231,7 @@ def load_docx(path_str: str, max_mb: int | None = None,
     if size > limit:
         return False, (f"{p.name} is {size/1024/1024:.1f} MB -- over the {limit//1024//1024} MB "
                        "attach limit. Raise max_attach_mb in config.yaml, or attach an excerpt."), ""
-    return extract_docx(p, opts=opts)
-
-
-def legacy_doc_refusal(path_str: str) -> str:
-    """Honest message for Word 97–2003 ``.doc`` (not OOXML)."""
-    name = Path(path_str).name or path_str
-    return (f"{name} is a legacy .doc (Word 97–2003) file — I only extract "
-            ".docx (Office Open XML). Save/export as .docx or PDF, then :read again.")
+    return extract_docx(p, opts=opts, progress=progress, sources=sources)
 
 
 def format_attachment_readers_status_lines(config: dict[str, Any] | None = None) -> list[str]:
@@ -248,9 +259,12 @@ def format_attachment_readers_status_lines(config: dict[str, Any] | None = None)
     if not docx_on:
         lines.append("  DOCX:       disabled (docx_reader_enabled: false)")
     elif docx_runtime_ready():
-        lines.append("  DOCX:       OK — python-docx (.docx only; not legacy .doc)")
+        lines.append("  DOCX:       OK — python-docx")
     else:
         lines.append("  DOCX:       NEEDS FIX — pip install python-docx  (or bash setup.sh)")
 
-    lines.append("  Tip:        :read ~/path/file.docx   |   legacy .doc → save as .docx/PDF")
+    from office_readers import office_program
+    lines.append("  DOC/PPT:    " + ("OK — local LibreOffice" if office_program() else
+                                      "install LibreOffice for legacy conversion"))
+    lines.append("  Images:     " + ("OCR ready" if ocr_ready else "install Tesseract for OCR"))
     return lines

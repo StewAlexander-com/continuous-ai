@@ -95,13 +95,15 @@ _ANTITHESIS_SYS = (
     "reply with exactly: NO SUBSTANTIVE OBJECTION. Otherwise give one sharp objection "
     "in 1\u20132 sentences."
 )
-_SYNTHESIS_SYS = (
+SYNTHESIS_TASK = (
     "You are the Synthesis voice. You are given a claim (thesis) and the strongest "
     "objection to it (antithesis). Produce a single revised belief that EXPLICITLY "
     "accounts for the objection \u2014 narrow the claim, add the condition, or correct it. "
     "Do not ignore or bury the objection. If the objection fully defeats the claim, "
     "say so plainly. "
-    "Reply with two lines:\n"
+)
+SYNTHESIS_PROMPT = (
+    SYNTHESIS_TASK + "Reply with two lines:\n"
     "BELIEF: <one concise sentence: the revised belief>\n"
     "REOPEN: <one specific future observation that would most strongly justify "
     "revising this — name the observation, not 'if I'm wrong' or 'new evidence'. "
@@ -165,11 +167,15 @@ def _rounds_for(strength: str) -> int:
     return {"none": 0, "weak": 1, "moderate": 1, "strong": min(2, MAX_ROUNDS)}[strength]
 
 
-def deliberate(insight: str, thread_id: str, chat_fn, model: str) -> Deliberation:
+def deliberate(insight: str, thread_id: str, chat_fn, model: str, *,
+               record: bool = True) -> Deliberation:
     """Run an ADAPTIVE-DEPTH deliberation on a model-derived `insight`.
 
     chat_fn(model, messages) -> response_text  (injected so this stays testable
     and runtime-agnostic; session passes an ollama-backed callable).
+
+    Pass record=False for a transient assessment whose source record owns
+    persistence, so a cancelled review leaves no separate ledger copy.
 
     Depth is governed by disagreement, not the clock:
       * 1 model call when there is no real objection (early-exit on consensus).
@@ -204,7 +210,8 @@ def deliberate(insight: str, thread_id: str, chat_fn, model: str) -> Deliberatio
             note="uncontested (low-information consensus); early-exit, 1 call",
             voices=2, extra={"strength": strength, "rounds": 0},
         )
-        _append_ledger(delib)
+        if record:
+            _append_ledger(delib)
         return delib
 
     # 3) ADAPTIVE LOOP: synthesize, then re-challenge the synthesis. Depth scales
@@ -219,7 +226,7 @@ def deliberate(insight: str, thread_id: str, chat_fn, model: str) -> Deliberatio
         # Synthesis: reconcile the current objection.
         try:
             raw_syn = chat_fn(model, [
-                {"role": "system", "content": _SYNTHESIS_SYS},
+                {"role": "system", "content": SYNTHESIS_PROMPT},
                 {"role": "user",
                  "content": f"Thesis: {thesis}\nAntithesis: {current_objection}"},
             ]).strip() or synthesis
@@ -268,7 +275,8 @@ def deliberate(insight: str, thread_id: str, chat_fn, model: str) -> Deliberatio
         thread_id, ts, thesis, current_objection, synthesis, agreement, contested,
         note=note, voices=3, extra=extra,
     )
-    _append_ledger(delib)
+    if record:
+        _append_ledger(delib)
     return delib
 
 

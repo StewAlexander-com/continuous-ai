@@ -52,6 +52,15 @@ jobs:
       - name: Browser default, close and reopen, profile isolation and restart
         run: python test_browser_launcher.py
 
+      - name: Full document review, progress and cancellation
+        run: python test_document_review.py
+
+      - name: Document formats, structured text and source locations
+        run: python test_document_formats.py
+
+      - name: Document uploads, passage selection and cross-session memory
+        run: python test_document_memory.py
+
       - name: Verify evidence-backed recall without inference
         run: python test_recall.py
 

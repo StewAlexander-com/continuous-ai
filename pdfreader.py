@@ -11,15 +11,31 @@ plus ``pytesseract`` + ``Pillow`` (soft dependencies).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PDF_MAX_PAGES = 500
+DEFAULT_PDF_MAX_PAGES = 0  # all pages
 DEFAULT_PDF_MIN_CHARS_PER_PAGE = 25
-DEFAULT_PDF_MIN_EXTRACTABLE_RATIO = 0.02
+DEFAULT_PDF_MIN_EXTRACTABLE_RATIO = 0.0
 DEFAULT_PDF_OCR_DPI_SCALE = 2.0
+
+
+@dataclass(frozen=True)
+class PdfDocument:
+    """Actual page boundaries, independent of any text in the PDF."""
+    name: str
+    total: int
+    pages: tuple[str, ...]
+    author: str = ""
+    ocr: bool = False
+
+    def coverage(self):
+        missing = self.pages.count("")
+        return (f"{self.name} · Checked {len(self.pages)} of {self.total} pages. "
+                f"{missing} without readable text. Figures excluded.")
 
 
 @dataclass(frozen=True)
@@ -77,9 +93,36 @@ def _ocr_page(page, fitz, *, scale: float) -> str:
         return ""
 
 
+# A run of separated capitals is a clue to typographic tracking. Never
+# collapse actual spaces in initials, command arguments or table values.
+_TRACKED = re.compile(r"\b(?:[A-Z] ){2,}[A-Z]")
+
+
+def _native_text(page, fitz) -> str:
+    # Layout sorting pads columns with spaces and can interleave unrelated
+    # lines. Follow the PDF's content stream, keeping each text line intact.
+    text = page.get_text("text", sort=False) or ""
+    if not _TRACKED.search(text):
+        return text.strip()
+
+    # Compare two native extractions. Some PDFs rely on inferred spaces
+    # between words, so suppress them only on strongly tracked headings.
+    flags = fitz.TEXTFLAGS_TEXT | fitz.TEXT_INHIBIT_SPACES
+    literal = page.get_text("text", sort=False, flags=flags) or ""
+    lines = text.split("\n")
+    candidates = literal.split("\n")
+    if len(lines) == len(candidates):
+        for i, (line, compact) in enumerate(zip(lines, candidates)):
+            if (line.isupper() and _TRACKED.search(line)
+                    and line.count(" ") - compact.count(" ") >= 3
+                    and line.replace(" ", "") == compact.replace(" ", "")):
+                lines[i] = compact
+    return "\n".join(lines).strip()
+
+
 def _page_body(page, fitz, *, opts: PdfOptions) -> tuple[str, str]:
     """Return (page_text, method_tag) where method_tag is text|ocr|image-only."""
-    native = (page.get_text("text", sort=True) or "").strip()
+    native = _native_text(page, fitz)
     if len(native) >= opts.min_chars_per_page:
         return native, "text"
     if opts.ocr_enabled and _ocr_runtime_ready():
@@ -91,7 +134,8 @@ def _page_body(page, fitz, *, opts: PdfOptions) -> tuple[str, str]:
     return "", "image-only"
 
 
-def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, str, str]:
+def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
+                pdfs: list[PdfDocument] | None = None, progress=None) -> tuple[bool, str, str]:
     """Extract page-marked text from a user-named PDF. Returns (ok, name_or_err, text)."""
     options = opts or PdfOptions()
     if not options.enabled:
@@ -117,19 +161,25 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, st
         if total_pages == 0:
             return False, f"{name} is an empty PDF (0 pages).", ""
 
-        cap = max(1, options.max_pages)
+        cap = options.max_pages if options.max_pages > 0 else total_pages
         pages_to_read = min(total_pages, cap)
         truncated = total_pages > cap
 
         text_pages = 0
         ocr_pages = 0
         image_only_pages: list[int] = []
+        pages = []
         sections: list[str] = []
 
+        if progress:
+            progress("Extracting PDF text", 0, pages_to_read, "pages")
         for idx in range(pages_to_read):
             page = doc.load_page(idx)
             body, method = _page_body(page, fitz, opts=options)
+            pages.append(body)
             page_no = idx + 1
+            if progress:
+                progress("Extracting PDF text", page_no, pages_to_read, "pages")
             if method == "image-only":
                 image_only_pages.append(page_no)
                 sections.append(f"--- Page {page_no} ---\n"
@@ -145,7 +195,7 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, st
         ratio = meaningful_pages / pages_to_read if pages_to_read else 0.0
         total_chars = sum(len(s) for s in sections)
 
-        if meaningful_pages == 0 or total_chars < 40:
+        if meaningful_pages == 0:
             ocr_hint = ""
             if options.ocr_enabled and not _ocr_runtime_ready():
                 ocr_hint = (" Install Tesseract (brew/apt) plus "
@@ -194,13 +244,16 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, st
             )
 
         body = "\n".join(header_lines) + "\n\n" + "\n\n".join(sections)
+        if pdfs is not None:
+            pdfs.append(PdfDocument(name, total_pages, tuple(pages), author=author, ocr=bool(ocr_pages)))
         return True, name, body
     finally:
         doc.close()
 
 
 def load_pdf(path_str: str, max_mb: int | None = None,
-             opts: PdfOptions | None = None) -> tuple[bool, str, str]:
+             opts: PdfOptions | None = None,
+             pdfs: list[PdfDocument] | None = None, progress=None) -> tuple[bool, str, str]:
     """Validate + extract a user-named PDF. Size check mirrors load_file()."""
     _DEFAULT_MAX_MB = 50
     if not path_str or not path_str.strip():
@@ -218,4 +271,4 @@ def load_pdf(path_str: str, max_mb: int | None = None,
     if size > limit:
         return False, (f"{p.name} is {size/1024/1024:.1f} MB -- over the {limit//1024//1024} MB "
                        "attach limit. Raise max_attach_mb in config.yaml, or attach an excerpt."), ""
-    return extract_pdf(p, opts=opts)
+    return extract_pdf(p, opts=opts, pdfs=pdfs, progress=progress)

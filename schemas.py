@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import uuid
 import provenance as lineage
+import source_quality
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Literal
@@ -301,16 +302,31 @@ class DeliberatedBelief:
     optionality: dict | None = None
     provenance: dict = field(default_factory=dict)
 
+    # Local user stance on a specific document claim. Not a model confidence score.
+    document_feedback: str = ""
+    source_profile: dict = field(default_factory=dict)
+
     def __post_init__(self):
         if not self.provenance:
             self.provenance = lineage.start(lineage.belief_kind(self.source),
                                             self.source_thread_id, self.formed_at)
+
+    def document_note(self) -> str:
+        """Keep a source-bound inference visibly distinct from the quotation."""
+        if not self.source.startswith("document:") or not self.boundary:
+            return ""
+        note = self.boundary
+        if self.disconfirmers:
+            note += " Evidence that could change this view — " + self.disconfirmers[0]
+        return note
 
     def apply_envelope(self, envelope: dict | None) -> None:
         """Merge optional envelope fields. Empty incoming values do not wipe
         existing ones. Unknown keys ignored. Safe on old records."""
         if not envelope:
             return
+        if self.source.startswith("document:") and envelope.get("source_profile"):
+            self.source_profile = dict(envelope["source_profile"])
         basis = str(envelope.get("basis") or "").strip()
         if basis and not (self.basis or "").strip():
             self.basis = basis[:240]
@@ -460,7 +476,69 @@ class BeliefMemory:
         remaining = iter(b)
         return all(word in remaining for word in a)
 
-    def _equivalent_index(self, text: str, source=None):
+    @staticmethod
+    def claim_key(text):
+        return PersonaMemory._norm(" ".join(text.split())).rstrip(".")
+
+    def document_disputed(self, record):
+        """A disagreement about this claim takes priority over source reputation."""
+        import re
+        if record.document_feedback == "dispute" or self.conflict_index(record.text) >= 0:
+            return True
+        key = self.claim_key(record.text)
+
+        def pattern(text):
+            # Keep explicit reporting years distinct without mistaking a
+            # four-digit count (e.g. 2010 departures) for a date.
+            return re.sub(r"\b(?:in|during|for|year) (?:19|20)\d{2}\b|\d+",
+                          lambda m: "#" if m[0].isdigit() else m[0], text)
+
+        for peer in self.beliefs:
+            if peer.id == record.id or peer.kind != "insight" or not peer.source.startswith("document:"):
+                continue
+            other = self.claim_key(peer.text)
+            if key != other and pattern(key) == pattern(other):
+                return True
+        return False
+
+    def document_status(self, record, *, for_model=True):
+        """Recompute support from live records. Repetition and withdrawn sources don't count."""
+        if not record.source.startswith("document:"):
+            return ""
+        key = self.claim_key(record.text)
+        mentions = set()
+        edition = record.source_profile.get("edition")
+        copy = False
+        disputed = self.document_disputed(record)
+        for peer in self.beliefs:
+            if peer.id == record.id or peer.kind != "insight" or not peer.source.startswith("document:"):
+                continue
+            other = self.claim_key(peer.text)
+            if key == other:
+                if peer.source != record.source:
+                    peer_edition = peer.source_profile.get("edition")
+                    if edition and edition == peer_edition:
+                        copy = True
+                    else:
+                        mentions.add(peer_edition or peer.source)
+        signals = []
+        if record.document_feedback == "dispute":
+            signals.append("User disputes this claim.")
+        elif record.document_feedback == "confirm":
+            signals.append("User confirms this claim.")
+        if disputed and record.document_feedback != "dispute":
+            signals.append("Related claims differ. Check scope and evidence before relying on this.")
+        if mentions:
+            signals.append("Other files with matching wording — %d. Independence unknown." % len(mentions))
+        if copy:
+            signals.append("Matching extraction in another file. Treat as one source. Independence unknown.")
+        if copy and not record.source_profile.get("direct_support"):
+            signals.append("Remains uncertain.")
+        signals.append(source_quality.guidance(record.source_profile, self,
+                                               disputed=disputed, for_model=for_model))
+        return " ".join(signals)
+
+    def _equivalent_index(self, text: str, source=None, edition=None):
         """Index of an existing belief lexically equivalent to `text`, or None.
         Deterministic; no model involvement."""
         q = self._toks(text)
@@ -469,6 +547,12 @@ class BeliefMemory:
             if source is not None and source != b.source and (
                     source.startswith("document:") or b.source.startswith("document:")):
                 continue
+            if edition:
+                if b.source_profile.get("edition") == edition and self.claim_key(text) == self.claim_key(b.text):
+                    return i
+                continue
+            if source and b.source_profile:
+                continue  # A generated belief cannot replace an extracted passage.
             if PersonaMemory._norm(text) == PersonaMemory._norm(b.text):
                 return i
             if not q or not self._compatible_wording(text, b.text):
@@ -505,7 +589,9 @@ class BeliefMemory:
         # The belief is still added below if the caller doesn't handle it, so a
         # contradiction can never cause silent loss.
         cidx = self.conflict_index(text)
-        if cidx >= 0:
+        # Keep competing source excerpts as claims, without adjudicating or
+        # promoting a winner. They still pass through dedup and the active cap.
+        if cidx >= 0 and not (kind == "insight" and source.startswith("document:")):
             self._last_conflict_index = cidx
             nb = DeliberatedBelief(
                 text=text, dissent=dissent, agreement=agreement, contested=contested,
@@ -515,7 +601,8 @@ class BeliefMemory:
             nb.apply_envelope(envelope)
             self.beliefs.append(nb)
             return "conflict"
-        idx = self._equivalent_index(text,source)
+        edition = (envelope or {}).get("source_profile", {}).get("edition")
+        idx = self._equivalent_index(text, source, edition)
         if idx is not None:
             b = self.beliefs[idx]
             b.reinforce_count += 1
@@ -530,7 +617,7 @@ class BeliefMemory:
                 b.agreement, b.contested = agreement, contested
             b.apply_envelope(envelope)
             return "reinforced"
-        if self.revive_if_present(text, source_thread_id, source):
+        if self.revive_if_present(text, source_thread_id, source, edition):
             return "revived"
         nb = DeliberatedBelief(
             text=text, dissent=dissent, agreement=agreement, contested=contested,
@@ -582,7 +669,7 @@ class BeliefMemory:
         return any(b.archived_reason.startswith("source_quarantined:") and b.source == source
                    for b in self.archived)
 
-    def revive_if_present(self, text: str, source_thread_id: str, source="unknown") -> bool:
+    def revive_if_present(self, text: str, source_thread_id: str, source="unknown", edition=None) -> bool:
         """If `text` matches an ARCHIVED belief, bring it back to active with a
         reinforcement bump. Returns True if a revival happened. This is what makes
         pruning safe: re-earning a quarantined belief restores it."""
@@ -598,6 +685,8 @@ class BeliefMemory:
             if b.archived_reason.startswith("source_quarantined:"):
                 continue
             if source != b.source and (source.startswith("document:") or b.source.startswith("document:")):
+                continue
+            if b.source_profile.get("edition") != edition:
                 continue
             if PersonaMemory._norm(b.text) == key:
                 b.archived = False
@@ -916,12 +1005,20 @@ class BeliefMemory:
         order (signal_score + keyword-relevance boost)."""
         if not self.beliefs:
             return "None yet -- beliefs form as insights survive objection across threads."
-        ranked = self._ranked(limit=limit, query=query)
+        return self.render_records(self._ranked(limit=limit, query=query))
+
+    def render_records(self, records):
         lines = []
-        for b in ranked:
+        for b in records:
             tag = ("x%d" % b.reinforce_count) if b.reinforce_count > 1 else "new"
             line = "  - %s  [%s]" % (b.text, tag)
-            if b.contested and b.dissent:
+            if b.source.startswith("document:"):
+                line = f"  - Document claim “{b.text}” — {self.document_status(b)}"
+                if note := b.document_note():
+                    line += "\n      " + note
+            boilerplate = b.source.startswith("document:") and b.dissent in (
+                source_quality.RESIDUAL, source_quality.DEFAULT_DISSENT)
+            if b.contested and b.dissent and not boilerplate:
                 line += "\n      (standing objection: %s)" % b.dissent
             lines.append(line)
         return "\n".join(lines)

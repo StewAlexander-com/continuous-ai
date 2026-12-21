@@ -8,33 +8,43 @@ const source=fs.readFileSync(path.join(__dirname,"app.js"),"utf8");
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 
 async function page(store,hash="",mode="ok"){
-  const calls=[],elements=new Map();
-  const element=()=>({value:"",textContent:"",files:[],append(){},replaceChildren(){},
-    remove(){},setAttribute(){},click(){this.onclick?.()}});
+  const calls=[],elements=new Map(),created=[];
+  const element=()=>({value:"",textContent:"",files:[],children:[],
+    append(...els){this.children.push(...els)},replaceChildren(...els){this.children=els},
+    remove(){},setAttribute(k,v){this[k]=v},click(){this.onclick?.()}});
   const get=id=>{
     if(!elements.has(id))elements.set(id,element());
     return elements.get(id);
   };
   const location={hash};
-  const ctx={location,window:{addEventListener(){}},history:{replaceState(_,__,url){
+  const ctx={location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
-    getElementById:get,createElement:element,
+    getElementById:get,createElement:tag=>{const el=element();created.push([tag,el]);return el},
+    createElementNS:(namespaceURI,tag)=>{const el={...element(),namespaceURI};created.push([tag,el]);return el},
     querySelectorAll:s=>s.includes("#send")?[get("send"),get("voice")]:[]
   },sessionStorage:{
     getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
   },fetch:async (url,opts)=>{
+    if(url==="/document"){
+      calls.push(["document",opts.headers["X-Aida"],opts.body]);
+      if(mode==="reviewing")return new Response(JSON.stringify({data:{
+        id:"test",stage:"Reading text",completed:4,total:10,unit:"characters",elapsed:65,cancellable:true
+      }}));
+      return new Response(JSON.stringify({data:{id:"test",done:true,answer:{text:"Saved",enabled:false}}}));
+    }
     const action=JSON.parse(opts.body).action;
     calls.push([action,opts.headers["X-Aida"]]);
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
-    const data=action==="doctor"?{models:[],chat:"local",review:"local",active_session:mode==="active"}:
+    const data=action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
+      action==="doctor"?{models:[],document_limit:7*2**20,document_review_enabled:true,chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
   }};
   vm.runInNewContext(source,ctx);
   await turn();
-  return {calls,get,location,online(){mode="ok"},async send(){
+  return {calls,get,created,location,render:ctx.render,online(){mode="ok"},async send(){
     get("question").value="Synthetic draft";
     get("composer").onsubmit({preventDefault(){}});
     await turn();
@@ -88,4 +98,68 @@ test("loss during send leaves delivery uncertain without repeating the turn",asy
   assert.equal(p.get("send").disabled,false);
   assert.equal(p.get("question").value,"Synthetic draft");
   assert.equal(p.calls.filter(x=>x[0]==="chat").length,1);
+});
+
+test("PDF uses raw upload and server size limit, keeping the draft on rejection",async()=>{
+  const p=await page(new Map(),"#fixture");
+  const limit=7*2**20;
+  const file=size=>Object.assign(new Blob([new Uint8Array(size)]),{name:"Atlas.PDF"});
+  for(const size of [0,limit+1]){
+    p.get("document").files=[file(size)];
+    await p.send();
+    assert.match(p.get("notice").textContent,/document up to 7 MB/);
+    assert.equal(p.get("question").value,"Synthetic draft");
+    assert.equal(p.calls.length,2);
+  }
+  p.get("document").files=[file(limit)];
+  await p.send();
+  assert.deepEqual(p.calls[2].slice(0,2),["document","fixture"]);
+  const blob=p.calls[2][2];
+  const line=await blob.slice(0,blob.size-limit).text();
+  assert.equal(JSON.parse(line).filename,"Atlas.PDF");
+  assert.equal(line.at(-1),"\n");
+  assert.equal(p.get("question").value,"");
+});
+
+test("a CSV review shows real progress and polls without uploading again",async()=>{
+  const p=await page(new Map(),"#fixture","reviewing");
+  p.get("document").files=[Object.assign(new Blob(["a,b"]),{name:"data.csv"})];
+  await p.send();
+  const meter=p.created.find(([tag])=>tag==="progress")[1];
+  assert.equal(meter.max,10);
+  assert.equal(meter.value,4);
+  assert.ok(p.created.some(([,el])=>el.textContent==="40%"));
+  assert.ok(p.created.some(([,el])=>el.textContent.includes("1m 05s elapsed")));
+  await turn();
+  assert.deepEqual(p.calls.map(([action])=>action),["doctor","voice","document","review-status"]);
+  assert.equal(p.get("question").value,"");
+});
+
+
+test("every supported attachment discloses automatic memory review",async()=>{
+  const p=await page(new Map(),"#fixture");
+  for(const extension of ["pdf","docx","txt","csv","md","json","py","log","yaml","yml","xml","jsonl","tsv",
+                          "xlsx","pptx","ods","epub","msg","eml","rtf","html","png","log.gz"]){
+    p.get("document").files=[{name:"notes."+extension}];
+    p.get("document").onchange();
+    assert.match(p.get("filename").textContent,/may remember selected passages/);
+  }
+  p.get("document").files=[];
+  p.get("document").onchange();
+  assert.equal(p.get("filename").textContent,"");
+});
+
+test("document memory draws the agreement interval only with feedback",async()=>{
+  const p=await page(new Map(),"#fixture");
+  const check={location:"survey.pdf, p. 2",label:"Limited sourcing details",
+    summary:"Origin unverified.",interval:null};
+  const data={facts:[],beliefs:[{text:"Example",why:"Source",source_check:check}]};
+  p.render(data);
+  assert.ok(p.created.some(([,e])=>e.textContent.includes("No agreement estimate")));
+  assert.ok(!p.created.some(([tag])=>tag==="rect"));
+  Object.assign(check,{interval:[9,91],confirmed:1,reviewed:2});
+  p.render(data);
+  const rect=p.created.find(([tag])=>tag==="rect")[1];
+  assert.deepEqual([rect.x,rect.width],[9,82]);
+  assert.ok(p.created.some(([,e])=>e.textContent.includes("9–91% agreement range")));
 });

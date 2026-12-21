@@ -14,10 +14,19 @@ pyreadline3>=3.4.0; platform_system == "Windows"   # chat arrow keys / delete on
 pymupdf>=1.24.0      # :read PDF text extraction (AGPL; user-directed only)
 python-docx>=1.1.0   # :read DOCX paragraph/table extraction (MIT)
 
-# Optional for scanned PDF OCR (also needs the tesseract system binary):
-#   pip install pytesseract pillow
-#   brew install tesseract   # macOS
-#   apt install tesseract-ocr  # Debian/Ubuntu
+# Local document extraction. LibreOffice is optional for legacy Office / iWork.
+numbers-parser==4.23.2  # includes the iWork protobuf schemas
+cramjam>=2.8
+openpyxl>=3.1.5
+xlrd>=2.0.2
+python-pptx>=1.0.2
+defusedxml>=0.7.1
+striprtf>=0.0.29
+olefile>=0.47
+compressed-rtf>=1.0.7
+Pillow>=11.3
+pytesseract>=0.3.13
+# Image and scanned PDF OCR also need the Tesseract executable on PATH.
 
 # MLX (Apple Silicon only — required for RDST Phase 5)
 # Install separately to avoid non-Apple platform errors:

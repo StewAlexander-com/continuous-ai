@@ -214,6 +214,7 @@ class OllamaBackend(InferenceBackend):
         options: dict | None = None,
         keep_alive: str | None = None,
         think: bool | None = None,
+        response_schema: dict | None = None,
     ) -> dict | Iterator[dict]:
         import ollama
 
@@ -229,6 +230,8 @@ class OllamaBackend(InferenceBackend):
         # models that don't support thinking.
         if think is not None:
             kw["think"] = think
+        if response_schema is not None:
+            kw["format"] = response_schema
         return ollama.chat(model=model, messages=messages, stream=stream, **kw)
 
 

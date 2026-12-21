@@ -13,10 +13,65 @@ import threading
 import webbrowser
 
 import bootstrap
+import filereader
+import attachment_formats
+import document_review
+from dataclasses import replace
 import memory_service as mem
 import memory_transfer as transfer
 import voicelayer as voice
 import recall
+
+
+_FORMATS = attachment_formats.FORMATS
+
+
+class ReviewJob:
+    """One in-memory job per workspace. A tab can reconnect without resubmitting."""
+    def __init__(self, filename):
+        self.id = secrets.token_hex(16)
+        self.filename = filename
+        self.started = time.monotonic()
+        self.lock = threading.Lock()
+        self.cancelled = False
+        self.committing = False
+        self.result = None
+        self.progress("Extracting text")
+
+    def progress(self, stage, completed=0, total=0, unit=""):
+        with self.lock:
+            if self.cancelled:
+                raise document_review.Cancelled
+            if stage in ("Saving document memories", "Preparing reply"):
+                self.committing = True
+            self.position = dict(stage=stage, completed=completed, total=total, unit=unit)
+
+    def status(self, cancel=False):
+        with self.lock:
+            if self.result is not None:
+                return dict(id=self.id, done=True, **self.result)
+            if cancel and not self.committing:
+                self.cancelled = True
+            return dict(id=self.id, done=False, filename=self.filename,
+                        cancellable=not self.committing, stopping=self.cancelled,
+                        elapsed=int(time.monotonic()-self.started), **self.position)
+
+    def run(self, app, tmp, path, meta):
+        result = dict(error="Review interrupted.")
+        try:
+            with tmp:
+                body = dict(action="chat", text=meta["text"], filename=self.filename, voiceUI=True)
+                result = dict(answer=app.call(body, document_path=path, progress=self.progress))
+        except document_review.Cancelled:
+            result = dict(error="Review stopped. Your draft is still available.")
+        except ValueError as exc:
+            result = dict(error=str(exc)[:350])
+        except Exception as exc:
+            result = dict(error=f"Review incomplete ({type(exc).__name__}). Check the local models and Memory.")
+        finally:
+            with self.lock:
+                self.result = result
+            app.guard.release()
 
 
 class App:
@@ -28,6 +83,8 @@ class App:
         self.utterance = None
         self.has_document = False
         self.synth = threading.Lock()
+        self.document_limit = filereader.max_attach_bytes(cfg.get("max_attach_mb"))
+        self.review_job = None
 
     def voice_result(self, text, spoken=None, note=""):
         """Expose only an opaque handle to the last approved utterance."""
@@ -81,12 +138,25 @@ class App:
         if self.session:
             self.session.end()
             self.session = None
+        self.review_job = None
         self.has_document = False
 
     def state(self):
         return mem.describe(mem.load())
 
-    def call(self, body):
+    def load_document(self, path, name, sources, progress):
+        ok, label, content = filereader.load_file(
+            str(path), self.cfg.get("max_attach_mb"), pdf_options=self.cfg,
+            sources=sources, progress=progress)
+        if not ok:
+            raise ValueError(label)
+        if sources:
+            sources[0] = replace(sources[0], name=name)
+        if name.lower().endswith((".pdf", ".docx")):
+            content = content.replace("File: " + label, "File: " + name, 1)
+        return document_review.Document(name, content)
+
+    def call(self, body, *, document_path=None, progress=None):
         action = body["action"]
         if action == "verify_recall":
             return recall.verify(body["receipt"],mem.load())
@@ -112,7 +182,10 @@ class App:
             from selection import browser_select
             return browser_select(body)
         if action == "doctor":
-            return dict(bootstrap.diagnostics(self.cfg), active_session=self.session is not None,
+            return dict(bootstrap.diagnostics(self.cfg), document_limit=self.document_limit, document_formats=_FORMATS,
+                        review_id=self.review_job.id if self.review_job else None,
+                        document_review_enabled=self.cfg.get("document_osmosis_enabled", True),
+                        active_session=self.session is not None,
                         selection_preview=os.getenv("AIDA_SELECTION_PREVIEW") == "1",
                         shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
         if action == "models":
@@ -154,7 +227,8 @@ class App:
             if not text:
                 raise ValueError("Enter a question.")
             self.utterance = None
-            scope = recall.intent(text) if not body.get("file") else None
+            attached = document_path is not None or "file" in body
+            scope = recall.intent(text) if not attached else None
             if scope:
                 # No chat session, model, transcript write or speech for a source check.
                 receipt = recall.report(mem.load(),scope)
@@ -162,7 +236,7 @@ class App:
                     return recall.text(receipt)
                 return dict(self.voice_result(receipt["answer"],note="Local records · Text only"),
                             recall=receipt)
-            if body.get("voiceUI") and not body.get("file"):
+            if body.get("voiceUI") and not attached:
                 low = text.lower()
                 intent = voice.detect_voice_intent(text)
                 if intent:
@@ -171,21 +245,23 @@ class App:
                     return self.voice_command("quiet")
                 if low == ":voice" or low.startswith(":voice "):
                     return self.voice_command(low[6:].strip() or "status")
-            if body.get("file"):
-                import filereader
-                filename = body["filename"]
-                suffix = Path(filename).suffix.lower()
-                if suffix not in (".txt",".csv",".md",".pdf",".docx",".json",".py",".log"):
-                    raise ValueError("Choose a supported text, PDF or DOCX file.")
-                raw = base64.b64decode(body["file"],validate=True)
-                with tempfile.TemporaryDirectory() as tmp:
-                    path = Path(tmp)/("selection"+suffix)
-                    path.write_bytes(raw)
-                    ok, block = filereader.read_attachment(str(path))
-                    if not ok:
-                        raise ValueError(block)
-                    name = sanitize_input(Path(filename).name)[0][:120]
-                    text = block.replace(path.name,name,1)+"\n\nThe user attached "+name+" (shown above) and asks: "+text
+            sources = []
+            if attached:
+                name = sanitize_input(Path(body["filename"]).name)[0]
+                name = name.replace("\n", " ").replace("]", "_").replace("[", "_")
+                suffix = attachment_formats.suffix(name)
+                if suffix not in _FORMATS:
+                    raise ValueError("Unsupported file. Choose a listed document, text, mail or image format.")
+                if document_path is not None:
+                    document = self.load_document(document_path, name, sources, progress)
+                else:
+                    raw = base64.b64decode(body["file"], validate=True)
+                    if not 0 < len(raw) <= self.document_limit:
+                        raise ValueError("Empty file or attachment limit exceeded.")
+                    with tempfile.TemporaryDirectory() as tmp:
+                        path = Path(tmp)/("selection"+suffix)
+                        path.write_bytes(raw)
+                        document = self.load_document(path, name, sources, progress)
             if not self.session:
                 names = bootstrap.installed(self.cfg)
                 for role in ("model_name","base_model"):
@@ -194,8 +270,9 @@ class App:
                 session, _, _ = build_chat_session(self.cfg)
                 session.start()
                 self.session = session
-            self.has_document |= bool(body.get("file"))
-            answer = self.session.chat(text)
+            answer = (self.session.chat(text, document=document, sources=sources, progress=progress)
+                      if attached else self.session.chat(text))
+            self.has_document |= attached
             if not body.get("voiceUI"):
                 return answer
             from seedling import route_final_voice
@@ -231,16 +308,69 @@ def make_server(app):
             name,kind = files[self.path]
             self.reply(200,(bootstrap.ROOT/"local_ui"/name).read_bytes(),kind)
 
+        def upload_document(self, n):
+            # A bounded JSON line and raw bytes. Only the validated suffix
+            # influences the temporary path. The worker owns cleanup after start.
+            maximum = 64 * 1024
+            if not 0 < n <= app.document_limit + maximum:
+                return self.reply(413, {"error":"Document exceeds the size limit."})
+            line = self.rfile.readline(min(n, maximum))
+            if not line.endswith(b"\n"):
+                raise ValueError("Document message too long or incomplete.")
+            meta = json.loads(line)
+            if (not isinstance(meta, dict) or not isinstance(meta.get("text"), str)
+                    or not isinstance(meta.get("filename"), str) or len(meta["filename"]) > 255):
+                raise ValueError("Invalid document message or filename.")
+            remaining = n - len(line)
+            if not 0 < remaining <= app.document_limit:
+                return self.reply(413, {"error":f"Choose a nonempty document up to {app.document_limit / 2**20:g} MB."})
+            suffix = attachment_formats.suffix(meta["filename"])
+            if suffix not in _FORMATS:
+                raise ValueError("Unsupported file. Choose a listed document, text, mail or image format.")
+            if not app.guard.acquire(blocking=False):
+                return self.reply(409,{"error":"Aida is busy. Wait for the current task."})
+            tmp = None
+            try:
+                tmp = tempfile.TemporaryDirectory()
+                path = Path(tmp.name)/("selection"+suffix)
+                with path.open("wb") as out:
+                    while remaining:
+                        data = self.rfile.read(min(remaining, 1024*1024))
+                        if not data:
+                            raise ValueError("Incomplete upload.")
+                        out.write(data)
+                        remaining -= len(data)
+                job = ReviewJob(meta["filename"])
+                app.review_job = job
+                threading.Thread(target=job.run, args=(app, tmp, path, meta),
+                                 name="document-review", daemon=True).start()
+            except Exception:
+                app.guard.release()
+                if tmp:
+                    tmp.cleanup()
+                raise
+            self.reply(202, {"data":job.status()})
+
         def do_POST(self):
-            if (self.path!="/api" or self.headers.get("Origin")!="http://"+host
+            if (self.path not in ("/api", "/document") or self.headers.get("Origin")!="http://"+host
                     or self.headers.get("Host")!=host
                     or not hmac.compare_digest(self.headers.get("X-Aida","").encode(),key.encode())):
                 return self.reply(403,{})
             try:
                 n = int(self.headers.get("Content-Length","0"))
+                if self.path == "/document":
+                    return self.upload_document(n)
                 if not 0<n<8_000_000:
-                    return self.reply(413,{"error":"File too large. Limit: 5 MB."})
+                    return self.reply(413,{"error":"Request too large. Use Attach file for documents."})
                 body=json.loads(self.rfile.read(n))
+                action = body.get("action")
+                if action in ("review-status", "review-stop"):
+                    job = app.review_job
+                    if not job or body.get("id") != job.id:
+                        raise ValueError("This review is no longer available.")
+                    return self.reply(200, {"data":job.status(cancel=action == "review-stop")})
+                if action == "doctor" or (action == "voice" and body.get("command") == "status"):
+                    return self.reply(200, {"data":app.call(body)})
                 # Rendering runs separately so Stop, mute and text remain responsive.
                 if body.get("action") == "audio":
                     return self.reply(200,{"data":app.audio(body.get("clip"))})
@@ -338,6 +468,8 @@ def serve(cfg):
             pass
         finally:
             server.server_close()
+            if app.review_job:
+                app.review_job.status(cancel=True)
             with app.guard:
                 app.finish()
     finally:

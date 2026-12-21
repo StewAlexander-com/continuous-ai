@@ -57,7 +57,7 @@ Aida keeps user-supplied facts separately from model-derived conclusions. In thi
 
 ## Files and optional features
 
-- **Files:** `:read <path>` attaches a chosen file; `:more` pages a long attachment. Text, digital PDFs, and DOCX use the installed readers. Scanned PDFs need optional OCR tools. A large file is not necessarily supplied to the model in full.
+- **Files** — Attach a document in the browser or use `:read <path>` in terminal chat. Aida automatically reviews all extracted text in sections and combines the notes. Browser progress shows each stage. [Document limits, OCR and document memory](../README.md#reviewing-documents).
 - **Website content:** paste the text or save it as a local file. The normal chat runtime does not browse the web. Recognized requests to read a URL are intercepted by a code check; it does not catch every possible unsupported claim.
 - **Voice:** `bash setup_voice.sh` installs optional local voice dependencies/assets. In chat, use `:voice` for status and `:voice off` to silence it. Installation can download files; playback is local once set up.
 - **Search:** optional `ripgrep-all` search and scanning require installed tools, enabled flags, and allowed paths. See [contribution notes](../CONTRIBUTING.md#optional-corpus-search-rga). They are not required for a first conversation.

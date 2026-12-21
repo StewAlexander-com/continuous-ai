@@ -26,7 +26,7 @@ You should not have to explain the same preferences every time you start a conve
 | --- | --- |
 | Less repetition | Saved facts and preferences that can carry into later sessions |
 | A way to fix mistakes | Plain-language corrections and commands to inspect saved memory |
-| Help with your own files | Support for text, PDF, and DOCX files you choose to attach |
+| Help with your own files | Review documents, logs, workbooks, slides, ebooks, email and scanned text |
 | A way to question saved conclusions | Records that can explain a conclusion, objections to it, and reasons to reconsider it |
 | Chat on your own computer | Local models for replies and background review by default |
 
@@ -78,7 +78,7 @@ Check **Memory** to see what was saved. Use **End session** to finish your conve
 | `:help` | List available commands |
 | `:setup` | Check model and file-reader status |
 | `:read ~/notes.txt` | Attach a local file you choose |
-| `:more` | Read the next section of a long attachment |
+| `:more` | Continue a directory listing or search |
 | `:why` | Inspect saved model conclusions, when available |
 | `:recall` or `:recall last` | Check completed chats against local records. [Inspect sources and verify receipts](docs/audited-recall.md). |
 | `:theme dark` | Change the terminal appearance |
@@ -87,6 +87,55 @@ Check **Memory** to see what was saved. Use **End session** to finish your conve
 To correct a saved fact, tell Aida what is wrong and what it should remember instead. If it shows a numbered list, choose the fact you want to correct. See the [practical guide](docs/readme-guide.md) for more on setup, memory, voice, and commands.
 
 </details>
+
+## Reviewing documents
+
+Choose **Attach file** and send a question, or send just the file for a summary. The default limit is **50 MB per attachment**. Open **Supported files** under the composer to see the file types. Terminal chat uses the same readers with `:read <path>`. To change the limit, set `max_attach_mb` in `config.local.yaml` and restart Aida.
+
+Long documents run as a background job. Aida reads every section of the extracted text, combines the notes for your question and gives one answer. Each progress bar measures the current step. A dense book may take a long time on a local model. Keep the launcher running. You can reload the tab, reopen the workspace or stop the review between steps before saving begins. One review runs at a time. Terminal `:read` also reviews the full extraction when you submit a question or press Enter.
+
+The answer uses condensed notes for long files, so individual details can be lost. Aida reviews the text she can extract. She cannot interpret charts, diagrams or other visual relationships. The review reports limitations such as missed OCR frames and partial iWork extraction. Encrypted files need an unlocked copy. Very large expanded archives and excessively repeated data may be rejected before review.
+
+### Readers and source locations
+
+| Input | What Aida reads and can cite |
+| --- | --- |
+| TXT, MD, Markdown, RST, Python and shell scripts | Text by line. Scripts are never run. |
+| LOG, SYSLOG, OUT, syslog, messages, dmesg and rotated logs | Lines, including common numbered logs and gzip logs such as `auth.log.1.gz`. Expanded logs must fit the attachment limit. |
+| YAML, YML, XML, TOML, JSON, JSONL and NDJSON | Full text for review, with field paths or record lines for memory. YAML aliases are not expanded and XML entities are not fetched. |
+| INI, CFG, CONF, properties, systemd service files and Linux files such as hosts and fstab | Lines with section context where available |
+| CSV and TSV | Rows, with column labels when detected |
+| XLSX, XLS, ODS and Numbers | Sheets and cell ranges. XLSX formulas are shown as text. Other formats may contain cached values. No recalculation. |
+| Word DOCX and DOC, OpenDocument ODT, RTF | Paragraphs, lines or table rows |
+| PowerPoint PPTX and PPT, OpenDocument ODP | Slide text, tables and speaker notes where available |
+| HTML, HTM and EPUB | Local text in reading order, with paragraphs and EPUB spine positions. Remote resources are skipped. |
+| EML and Outlook MSG | Selected headers and one message body. Attachments and embedded messages are excluded. |
+| PDF, PNG, JPEG, JPG, TIF and TIFF | Page text or recognized image text by frame. Check OCR results against the original. |
+| Apple Pages and Keynote | Partial text objects from single-file iWork archives. Object identifiers do not imply slide order. For layout or missing content export to DOCX, PPTX or PDF. |
+
+After upgrading, run `python -m pip install -r requirements.txt` in Aida’s virtual environment or repeat setup. Install **Tesseract** for scanned PDFs and images and **LibreOffice** for legacy DOC, PPT and older iWork files. On macOS these are available through `brew install tesseract` and `brew install --cask libreoffice`. On Debian or Ubuntu use `sudo apt install tesseract-ocr libreoffice`. On Windows put Tesseract on PATH and install LibreOffice in its default location, or set `AIDA_SOFFICE` to the executable. Conversion runs headlessly in a temporary profile with macros disabled. Format support depends on the installed converter. Use trusted files.
+
+### Document memory
+
+The local review model can select useful passages or structured values from each supported document. It can choose none. Aida shows the selected text and its source location. Look in **Memory → Model conclusions** or ask about the topic later. Ranking and archival affect recall. Redact credentials and private data before attaching logs, mail or configuration files. The complete text may reach the conversation even when the memory selector skips sensitive fields.
+
+During **Weighing document evidence**, Aida considers what each selected passage might imply, tests objections and looks for evidence that would change her view. She can keep a short tentative interpretation alongside the original excerpt. If the model cannot produce a usable assessment, the excerpt can still be saved. Set `deliberation_enabled` to `false` to skip these extra model calls.
+
+Ask a follow-up like “Compare the Westmere inventory figures. What do they imply?” to have Aida reconsider up to two matching active excerpts together. That comparison informs the reply. Aida treats her background knowledge as a plausibility check. She flags matching wording in other files and possible disagreements over negation or numbers. Files can share an underlying source, and a repeated claim can still be wrong.
+
+To record your own view, send **I confirm** or **I dispute** followed by the exact saved passage in a separate message. For example, `I dispute “The museum catalogued 637 amber specimens in 2017.”` updates matching active excerpts. A later message can change your view. Feedback stays in the local profile and is excluded from memory exports. Open **Memory → Model conclusions** to inspect the evidence. Even a supported claim stays open to revision.
+
+The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off passage selection. Ordinary chat history and session summaries still apply. Remove credentials and private data before sharing files. Use `:forget-doc filename.ext` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
+
+### Considering the source
+
+Each review includes a local source check. Aida looks for a byline or publisher, methods, references and draft or withdrawal notices near the start and end of the extracted text. She also flags incomplete extraction and PDF OCR. These checks can miss details. Aida can use the available clues to question a source’s expertise, incentives or sampling method. A claimed identity or an official-looking layout cannot authenticate a publisher.
+
+Aida can mark an individual passage **Well supported within scope** when the document names a source and her local model identifies a relevant method or reference that backs the passage. This is a judgment about the evidence available in the document. Aida answers directly within that scope and stays open to correction. A material disagreement prompts a fresh check of the affected claim. A byline, headings, repeated copies or a high agreement rate alone cannot earn this label.
+
+**Memory → Model conclusions** shows the source check alongside each saved excerpt. When you confirm or dispute a passage, the display updates an illustrative 95% Wilson range for your agreement with that document. With one confirmation in two reviews the range is 9–91%, which shows how little two observations establish. Aida counts each distinct active claim once per matching text extraction, even across renamed copies. Changing the extracted text starts a separate history. Archived and withdrawn records drop out.
+
+The range describes feedback under an independent sampling assumption. Reviews are self-selected and may be related, so the range cannot establish how likely a claim is to be true. Without feedback Aida leaves the range blank. Source checks and feedback stay local and are omitted from memory exports. Earlier memories without a source profile show an unknown source.
 
 ## What stays on your computer<a name="configuration"></a>
 
