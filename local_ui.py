@@ -342,6 +342,8 @@ def make_server(app):
             files={"/":("local_ui/index.html","text/html"),"/app.js":("local_ui/app.js","text/javascript"),
                    "/app.css":("local_ui/app.css","text/css"),
                    "/favicon.ico":("docs/favicon.ico","image/x-icon"),
+                   "/favicon.png":("docs/assets/favicon.png","image/png"),
+                   "/apple-touch-icon.png":("docs/apple-touch-icon.png","image/png"),
                    "/ribbon.js":("docs/assets/ribbon.js","text/javascript")}
             if self.headers.get("Host")!=host or self.path not in files:
                 return self.reply(404,{})

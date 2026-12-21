@@ -10,6 +10,12 @@ try{
   else token=sessionStorage.getItem(sessionKey)||"";
 }catch{tabStorage=false}
 if(location.hash)history.replaceState(null,"","/");
+// Each launch uses a fresh port. Comet can paint a globe before it caches
+// the favicon. Refresh the clean address once without reloading the chat.
+window.addEventListener("load",()=>setTimeout(()=>{
+  if(location.pathname==="/"&&!location.search&&!location.hash)
+    history.replaceState(history.state,"","/");
+},1000),{once:true});
 let connected=false, documentLimit=0, documentReview=false;
 let state, pending=false, previewed;
 let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;

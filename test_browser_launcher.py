@@ -61,13 +61,18 @@ class Launch(unittest.TestCase):
                         page = client.get("/")
                         self.assertEqual(page.status_code, 200)
                         self.assertIn('src="/ribbon.js"', page.text)
-                        self.assertIn('href="/favicon.ico"', page.text)
                         self.assertIn("img-src 'self'", page.headers["Content-Security-Policy"])
-                        icon = client.get("/favicon.ico")
-                        self.assertEqual(icon.status_code, 200)
-                        self.assertEqual(icon.headers["Content-Type"], "image/x-icon")
-                        self.assertEqual(icon.content, (Path(__file__).parent/"docs/favicon.ico").read_bytes())
-                        self.assertEqual(client.get("/docs/favicon.ico").status_code, 404)
+                        for url, asset, mime in (
+                            ("/favicon.ico", "docs/favicon.ico", "image/x-icon"),
+                            ("/favicon.png", "docs/assets/favicon.png", "image/png"),
+                            ("/apple-touch-icon.png", "docs/apple-touch-icon.png", "image/png"),
+                        ):
+                            self.assertIn(f'href="{url}"', page.text)
+                            icon = client.get(url)
+                            self.assertEqual(icon.status_code, 200)
+                            self.assertEqual(icon.headers["Content-Type"], mime)
+                            self.assertEqual(icon.content, (Path(__file__).parent / asset).read_bytes())
+                            self.assertEqual(client.get("/" + asset).status_code, 404)
                         ribbon = client.get("/ribbon.js")
                         self.assertEqual(ribbon.status_code, 200)
                         self.assertTrue(ribbon.headers["Content-Type"].startswith("text/javascript"))
