@@ -23,6 +23,15 @@ bootstrap.main([])
 
 
 class Launch(unittest.TestCase):
+    def test_browser_startup_does_not_need_reverse_dns(self):
+        with patch("socket.getfqdn", side_effect=AssertionError("unexpected DNS lookup")):
+            server, url = local_ui.make_server(local_ui.App({}))
+        self.addCleanup(server.server_close)
+        host, port = server.socket.getsockname()
+        self.assertEqual(host, "127.0.0.1")
+        self.assertEqual((server.server_name, server.server_port), (host, port))
+        self.assertTrue(url.startswith(f"http://{host}:{port}/#"))
+
     def test_open_reopen_and_restart(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, HOME=tmp, USERPROFILE=tmp,

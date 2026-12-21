@@ -6,10 +6,17 @@ on:
   pull_request:
     branches: [main]
 
+# Stop obsolete PR revisions from occupying scarce runners. Push runs
+# (especially main and its release job) each keep an independent group.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     name: Baseline (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     env:
       PYTHONUTF8: "1"
       GATE_SHELL: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}
