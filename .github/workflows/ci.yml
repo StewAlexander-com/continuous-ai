@@ -78,6 +78,9 @@ jobs:
       - name: Document uploads, passage selection and cross-session memory
         run: python test_document_memory.py
 
+      - name: Check document quotations before publishing a verdict
+        run: python test_document_quotes.py
+
       - name: Verify evidence-backed recall without inference
         run: python test_recall.py
 
