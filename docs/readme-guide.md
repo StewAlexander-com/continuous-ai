@@ -9,8 +9,8 @@ Aida opens in your local browser, not on a hosted chat website. Repeat the [same
 On macOS and Linux, `bash run.sh` and `bash run.sh web` supervise the local chat server. The standard Mac **Aida.command** uses the installed Dock app when it belongs to the same folder. Commands with extra options, terminal chat, setup, upgrades and memory administration run once.
 
 - If the server crashes, the launcher retries after 1, 2, 4 and 8 seconds. A minute of stable operation resets the retry count. If the failures continue, run `bash run.sh web` in the installation folder to see the errors.
-- A recovered server opens a new private browser address. Close the old tab. A reset cannot restore unsent text, unfinished work or the previous live chat. **End session** finishes a conversation and leaves the server available.
-- **Quit Aida** in the Dock menu or press **Ctrl+C** in the launcher terminal to stop. Closing a tab leaves the workspace running. After restarting your computer, launch Aida again. There is no login service.
+- A recovered server opens a new private browser address. Close the old tab. A reset cannot restore unsent text, unfinished work or the previous live chat. On the desktop, **End session** finishes a conversation and leaves the server available. On a [paired iPhone](iphone.md), it saves and quits Aida.
+- **Quit Aida** in the Dock menu or press **Ctrl+C** in the launcher terminal to stop. Closing a tab leaves the workspace running. After restarting your computer, launch Aida again unless you enabled [open at login](iphone.md#open-at-login).
 - The watchdog handles process exits. A server that is still running but unresponsive may need a manual restart.
 
 ### Optional Mac launcher

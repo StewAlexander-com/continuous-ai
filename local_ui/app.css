@@ -177,3 +177,14 @@ main{padding:16px}
 .modelActions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #modelResult:not(:empty),#pullStatus:not(:empty) {margin-top:14px;color:var(--mint)}
 #pullMeter {width:100%;margin-top:14px;accent-color:#67d3ff}
+
+/* The paired iPhone shares chat, not the desktop administration screens. */
+html[data-phone] :is(nav,[data-tab],#memory,#review,#transfer,#system){display:none!important}
+html[data-phone] main{padding:14px 14px max(14px,env(safe-area-inset-bottom))}
+html[data-phone] header{padding:9px 16px}
+html[data-phone] strong{font-size:26px}
+html[data-phone] #conversation{min-height:36dvh;max-height:49dvh}
+html[data-phone] #filename{overflow-wrap:anywhere}
+html[data-phone] :is(button,.pick){min-height:44px}
+html[data-phone] #composer textarea{font-size:17px}
+html[data-phone] .bubble{overflow-wrap:anywhere}
