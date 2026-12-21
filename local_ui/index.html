@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Aida · Local workspace</title><link rel="stylesheet" href="/app.css"><script defer src="/app.js"></script></head>
+<title>Aida · Local workspace</title><link rel="stylesheet" href="/app.css"><script defer src="/ribbon.js"></script><script defer src="/app.js"></script></head>
 <body><header><strong><svg width="31" height="31" viewBox="0 0 32 32" aria-hidden="true"><path fill="#d7edac" d="M15 29V17C4 17 2 10 2 5q13 0 14 10Q17 2 30 2q0 15-12 15v12Z"/></svg>Aida</strong>
 <nav aria-label="Workspace"><button data-tab="chat" aria-current="page">Chat</button><button data-tab="memory">Memory</button><button id="reviewTab" hidden data-tab="review">Review</button><button data-tab="transfer">Transfer</button><button data-tab="system">System</button></nav><small>Local only</small></header>
 <main><aside hidden id="notice" role="status"></aside>
@@ -13,7 +13,13 @@
 <button hidden id="playback">Stop</button><button id="finish">End session</button></div></div>
 <div id="voiceStatus" role="status" hidden></div>
 <p id="continuing" role="status" hidden>Your conversation is still active. Earlier messages aren’t shown in this tab. Choose End session to start fresh.</p>
+<div id="conversation">
 <div id="messages" aria-live="polite"><article id="welcome"><p class="label">PRIVATE WORKSPACE</p><h1>What’s on your mind?</h1><p>Ask a question, attach a document, or tell Aida what to remember.</p><button id="example">Try a memory example</button> <button data-tab="memory">See saved memory</button></article></div>
+<div id="thinking" hidden>
+<canvas data-ribbon="thinking" aria-hidden="true"></canvas>
+<div id="thoughtStatus"></div>
+</div>
+</div>
 <form id="composer"><textarea id="question" rows="3" aria-label="Message" placeholder="Message Aida…"></textarea><div class="bar"><label class="pick">Attach file<input id="document" type="file"></label><span id="filename"></span><button type="button" hidden id="clear">Remove</button><button class="primary" id="send">Send ↑</button></div></form>
 <details id="fileHelp" class="hint"><summary>Supported files</summary><p id="fileTypes"></p><p>OCR reads image text. Charts and diagrams are excluded. Email attachments are skipped. Remove secrets before sharing logs and configuration files.</p></details>
 <p class="hint">Enter sends · Shift + Enter adds a line · Closed the tab? Run the same Aida launcher again.</p></section>

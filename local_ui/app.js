@@ -586,7 +586,16 @@ $("document").onchange=()=>{
 $("clear").onclick=()=>{$("document").value="";$("document").onchange()};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
 const reviewKey="aida.lastReview";
-function reviewPanel(reply){
+function beginThinking(review,labelText="Aida is thinking…"){
+  const status=$("thoughtStatus");
+  $("thinking").hidden=false;
+  $("send").disabled=true;
+  if(!review){
+    const label=node("span",labelText,"readingTitle");
+    label.setAttribute("role","status");
+    status.replaceChildren(label);
+    return;
+  }
   const panel=node("div","","reading");
   const title=node("span","Uploading document…","readingTitle");
   const percent=node("span","","readingPercent"),line=node("div","","bar");
@@ -600,9 +609,16 @@ function reviewPanel(reply){
   stop.hidden=true;
   details.append(detail,stop);
   panel.append(line,track,details);
-  reply.textContent="";
-  reply.append(panel);
+  status.replaceChildren(panel);
   return {title,percent,meter,detail,stop};
+}
+
+function endThinking(){
+  $("thinking").hidden=true;
+  $("thoughtStatus").replaceChildren();
+  $("send").disabled=!connected;
+  const log=$("messages");
+  log.scrollTop=log.scrollHeight;
 }
 
 async function watchReview(job,panel){
@@ -655,13 +671,12 @@ async function resumeReview(id){
   $("welcome").hidden=true;
   if(job.filename)log.append(node("div",job.filename,"bubble mine"));
   log.append(reply);
-  $("send").disabled=true;
   try{
-    const panel=reviewPanel(reply);
+    const panel=beginThinking(true);
     log.scrollTop=log.scrollHeight;
     present(await watchReview(job,panel),reply);
   }catch(e){reply.textContent=e.message}
-  finally{$("send").disabled=!connected;log.scrollTop=log.scrollHeight}
+  finally{endThinking()}
 }
 $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=>{
   const file=$("document").files[0];
@@ -671,11 +686,12 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
   if(file&&!documentLimit)throw Error("Restart the Aida launcher to enable full document review.");
   if(file&&(!file.size||file.size>documentLimit))throw Error("Choose a nonempty document up to "+documentLimit/2**20+" MB.");
   stopAudio(true);
-  const user=node("div",(file?file.name+"\n":"")+text,"bubble mine"),reply=node("div","Aida is reading…","bubble");
+  const user=node("div",(file?file.name+"\n":"")+text,"bubble mine"),reply=node("div","","bubble");
   const log=$("messages");if($("welcome"))$("welcome").hidden=true;
-  const panel=file?reviewPanel(reply):null;
-  log.append(user,reply);log.scrollTop=log.scrollHeight;$("send").disabled=true;
+  log.append(user,reply);
   try{
+    const panel=beginThinking(!!file);
+    log.scrollTop=log.scrollHeight;
     const answer=file?await watchReview(await api("chat",{text,filename:file.name},file),panel)
                      :await api("chat",{text,voiceUI:true});
     present(answer,reply);
@@ -686,9 +702,17 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
     else reply.textContent=file?err.message:"No answer received. Your draft is still available.";
     throw err;
   }
-  finally{$("send").disabled=!connected;log.scrollTop=log.scrollHeight}
+  finally{endThinking()}
 })};
-$("finish").onclick=()=>task(async()=>{stopAudio(true);notice("Finishing the session…");render(await api("finish"));resetChat();notice("Session ended. Check Memory for saved changes.")});
+$("finish").onclick=()=>task(async()=>{
+  stopAudio(true);
+  beginThinking(false,"Finishing the session…");
+  try{
+    render(await api("finish"));
+    resetChat();
+    notice("Session ended. Check Memory for saved changes.");
+  }finally{endThinking()}
+});
 $("newfact").onsubmit=e=>{e.preventDefault();task(async()=>{render(await api("add",{text:$("fact").value,revision:state.revision}));$("fact").value="";resetChat();notice("Saved to local memory.")})};
 $("refresh").onclick=()=>task(async()=>system(await api("doctor")));
 $("save").onclick=()=>task(async()=>{

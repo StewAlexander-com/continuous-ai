@@ -339,12 +339,13 @@ def make_server(app):
             self.wfile.write(raw)
 
         def do_GET(self):
-            files={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),
-                   "/app.css":("app.css","text/css")}
+            files={"/":("local_ui/index.html","text/html"),"/app.js":("local_ui/app.js","text/javascript"),
+                   "/app.css":("local_ui/app.css","text/css"),
+                   "/ribbon.js":("docs/assets/ribbon.js","text/javascript")}
             if self.headers.get("Host")!=host or self.path not in files:
                 return self.reply(404,{})
             name,kind = files[self.path]
-            self.reply(200,(bootstrap.ROOT/"local_ui"/name).read_bytes(),kind)
+            self.reply(200,(bootstrap.ROOT/name).read_bytes(),kind)
 
         def upload_document(self, n):
             # A bounded JSON line and raw bytes. Only the validated suffix

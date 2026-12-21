@@ -61,7 +61,9 @@ h2{margin:30px 0 12px;font-size:28px}
 .label{font-size:11px;font-weight:700;letter-spacing:.16em;color:var(--gold)}
 #welcome{text-align:center;margin:auto;padding:45px 0}
 #welcome button{margin:8px 3px}
-#messages{display:flex;flex-direction:column;gap:18px;min-height:45vh;max-height:57vh;overflow:auto;padding:16px 2px}
+#conversation{display:flex;flex-direction:column;min-height:45vh;max-height:57vh}
+#messages{flex:1 1 auto;display:flex;flex-direction:column;gap:18px;overflow:auto;padding:16px 2px}
+.bubble:empty{display:none}
 #composer,.card,pre,dl{border-radius:16px;border:1px solid var(--line);background:var(--panel);padding:17px;margin:10px 0}
 #composer{box-shadow:0 6px 20px #020a1230}
 textarea{resize:vertical;width:100%;border:none;padding:4px;background:transparent}
@@ -116,14 +118,25 @@ main{padding:16px}
 .grid{display:block}
 .row{flex-wrap:wrap}
 .bar{gap:5px}
-#messages{max-height:48vh}
+#conversation{max-height:48vh}
 #welcome{padding:20px 0}
 .hint{font-size:12px}
 #composer{padding:12px}
 }
 
-.bubble:has(.reading){width:min(100%,590px)}
-.reading{padding:16px 18px;background:var(--panel);border:1px solid #426575;border-radius:14px;white-space:normal}
+/* Keep the current activity at the lower left, outside the scrolling transcript. */
+#thinking{
+  display:flex;align-items:center;flex:none;gap:10px;padding:4px 20px 4px 6px;
+  background:var(--panel);border:1px solid var(--line);border-radius:16px
+}
+#thinking canvas{display:block;flex:none;width:84px;aspect-ratio:1;background:transparent;pointer-events:none}
+#thoughtStatus{flex:1;min-width:0;overflow-wrap:anywhere}
+#thoughtStatus>.readingTitle{color:var(--ink);font-weight:500}
+.reading{padding:10px 0}
+@media(max-width:540px),(max-height:560px){
+  #thinking{gap:6px;padding:2px 12px 2px 3px}
+  #thinking canvas{width:60px}
+}
 .readingTitle{font-size:16px;font-weight:600}
 .readingPercent{color:#85dbff;font-weight:700}
 .readingDetail,.readingPercent{font-variant-numeric:tabular-nums}

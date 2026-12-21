@@ -17,6 +17,8 @@ async function page(store,hash="",mode="ok"){
     return elements.get(id);
   };
   const location={hash};
+  let release;
+  get("thinking").hidden=true;
   const ctx={Option:class{constructor(text,value){this.text=text;this.value=value}},confirm:()=>false,location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
@@ -35,6 +37,7 @@ async function page(store,hash="",mode="ok"){
     }
     const action=JSON.parse(opts.body).action;
     calls.push([action,opts.headers["X-Aida"]]);
+    if(mode==="hold"&&action==="chat")await new Promise(resolve=>{release=resolve});
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
     const data=action==="doctor"&&mode==="models"?
@@ -50,12 +53,31 @@ async function page(store,hash="",mode="ok"){
   }};
   vm.runInNewContext(source,ctx);
   await turn();
-  return {calls,get,created,location,render:ctx.render,online(){mode="ok"},async send(){
+  return {calls,get,created,location,release:()=>release(),render:ctx.render,online(){mode="ok"},async send(){
     get("question").value="Synthetic draft";
     get("composer").onsubmit({preventDefault(){}});
     await turn();
   }};
 }
+
+test("the thinking bar spans the request and clears after success or failure",async()=>{
+  const p=await page(new Map(),"#fixture","hold");
+  assert.equal(p.get("thinking").hidden,true);
+  await p.send();
+  assert.equal(p.get("thinking").hidden,false);
+  assert.equal(p.get("thoughtStatus").children[0].textContent,"Aida is thinking…");
+  assert.equal(p.get("thoughtStatus").children[0].role,"status");
+  p.release();
+  await turn();
+  assert.equal(p.get("thinking").hidden,true);
+  assert.equal(p.get("thoughtStatus").children.length,0);
+  for(const mode of ["lost","expireOnSend"]){
+    const broken=await page(new Map(),"#fixture",mode);
+    await broken.send();
+    assert.equal(broken.get("thinking").hidden,true);
+    assert.equal(broken.get("send").disabled,true);
+  }
+});
 
 test("a reopened tab explicitly identifies a continuing session",async()=>{
   assert.equal((await page(new Map(),"#new")).get("continuing").hidden,true);
@@ -146,6 +168,7 @@ test("reply activity replaces the old percentage, warns on silence and completes
   const p=await page(new Map(),"#fixture","generating");
   p.get("document").files=[Object.assign(new Blob(["a,b"]),{name:"data.csv"})];
   await p.send();
+  assert.equal(p.get("thinking").hidden,false);
   const part=cls=>p.created.find(([,el])=>el.className===cls)[1];
   const meter=p.created.find(([tag])=>tag==="progress")[1];
   assert.equal(meter.value,4);
@@ -162,6 +185,7 @@ test("reply activity replaces the old percentage, warns on silence and completes
   await turn();
   assert.equal(p.calls.filter(([action])=>action==="document").length,1);
   assert.equal(p.get("send").disabled,false);
+  assert.equal(p.get("thinking").hidden,true);
   assert.ok(p.created.some(([,el])=>el.textContent==="Done"));
 });
 

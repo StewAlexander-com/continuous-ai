@@ -58,7 +58,15 @@ class Launch(unittest.TestCase):
                         self.assertEqual(opened,proc.stdout.readline())
                         self.assertFalse(list((Path(tmp)/".aida-launch").rglob("open")))
                     with httpx.Client(base_url=origin,trust_env=False) as client:
-                        self.assertEqual(client.get("/").status_code,200)
+                        page = client.get("/")
+                        self.assertEqual(page.status_code, 200)
+                        self.assertIn('src="/ribbon.js"', page.text)
+                        ribbon = client.get("/ribbon.js")
+                        self.assertEqual(ribbon.status_code, 200)
+                        self.assertTrue(ribbon.headers["Content-Type"].startswith("text/javascript"))
+                        self.assertEqual(ribbon.content,
+                                         (Path(__file__).parent/"docs/assets/ribbon.js").read_bytes())
+                        self.assertEqual(client.get("/docs/assets/ribbon.js").status_code, 404)
                         headers={"Origin":origin,"X-Aida":key}
                         response=client.post("/api",headers=headers,json={"action":"state"})
                         self.assertEqual(response.status_code,200)
