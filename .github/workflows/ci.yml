@@ -81,6 +81,9 @@ jobs:
       - name: Check document quotations before publishing a verdict
         run: python test_document_quotes.py
 
+      - name: Verify local time, chat gaps, saved memories and article dates
+        run: python test_time_context.py
+
       - name: Verify evidence-backed recall without inference
         run: python test_recall.py
 

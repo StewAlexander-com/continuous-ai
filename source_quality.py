@@ -1,4 +1,5 @@
 """Local source checks. A source's track record measures user agreement only."""
+import article_dates
 import hashlib
 import math
 import re
@@ -51,6 +52,7 @@ def inspect(doc, clues=None):
                    methods=bool(_METHOD.search(sample)), references=bool(_REFERENCE.search(sample)),
                    warning=bool(_WARNING.search(head)), partial=partial,
                    ocr=bool(getattr(doc, "ocr", False)))
+    profile.update(article_dates.extract(head, getattr(doc, "date_metadata", ())))
     return profile
 
 

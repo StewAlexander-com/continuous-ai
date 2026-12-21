@@ -38,6 +38,8 @@ from guards import (
 import storage
 import document_review
 import document_quotes
+import article_dates
+import time_context
 import document_memory
 import source_quality
 import ui
@@ -191,7 +193,7 @@ _RECALL_QUESTION_RE = re.compile(
 
 
 def _runtime_clock_line(*, model_name: str, now: datetime | None = None) -> str:
-    """Session-start host clock — sole formatter lives in voice.system_clock_block."""
+    """Current host clock. Use the same formatter even with voice disabled."""
     import voice
     return voice.system_clock_block(now, model_name=model_name)
 
@@ -1115,7 +1117,10 @@ class ThreadSession:
         Returns the context injection string (for logging/display).
         """
         context_injection = self.mcm.restore_context(fresh=self.fresh)
-        self._session_start = datetime.now().astimezone()  # operational voice clock
+        self._session_start = time_context.now()
+        self._exchanges: list[tuple[datetime, datetime]] = []
+        self._received_at = self._session_start
+        self._previous_chat = time_context.prior_exchange(self.mcm.current_state())
 
         system_prompt = (
             context_injection
@@ -1130,8 +1135,6 @@ class ThreadSession:
             "This session will be evaluated and its delta stored."
             + "\n\n"
             + _GUARD_TEXT
-            + "\n\n"
-            + _runtime_clock_line(model_name=self.model_name)
         )
         # Feature 2 (opt-in): tell the model how to self-annotate reasoning
         # insights. Only added when enabled, so it never confuses normal sessions.
@@ -1296,7 +1299,19 @@ class ThreadSession:
         # system message (never mutating the stored prompt). Pure arithmetic on
         # already-collected counts + the clock -> no model call, no measurable
         # latency. Tone is presentation only; substance/honesty are unaffected.
-        system = self._voice_inject(system)
+        # One fresh clock, even with operational voice disabled. Never replay
+        # the session-start date after midnight or keep relative ages in history.
+        now = time_context.now()
+        original = system
+        system = self._voice_inject(original, now)
+        if hasattr(self, "_exchanges"):
+            content = system[0]["content"]
+            if system is original:  # Voice disabled or unavailable.
+                content += "\n\n" + _runtime_clock_line(model_name=self.model_name, now=now)
+            received = self._received_at
+            question = tail[-1]["content"][-1000:] if tail else ""
+            timing = time_context.conversation(self._previous_chat, self._exchanges, received, question)
+            system = [dict(system[0], content=content + "\n" + timing)]
         system = self._caution_inject(system)
         system = self._correction_inject(system)
         system = self._activity_inject(system)
@@ -1305,7 +1320,7 @@ class ThreadSession:
             return system + tail
         return system + tail[-self._history_window_turns:]
 
-    def _voice_inject(self, system: list[dict]) -> list[dict]:
+    def _voice_inject(self, system: list[dict], now=None) -> list[dict]:
         """Return a copy of the system message list with the operational-state
         tone line appended. No-op if voice is disabled or there's no system msg.
 
@@ -1319,8 +1334,8 @@ class ThreadSession:
             work_units = len(self._critic_evals) + getattr(self, "_deliberation_count", 0)
             n_turns = sum(1 for m in self._messages if m.get("role") == "assistant")
             st = voice.compute_state(
-                now=datetime.now().astimezone(),
-                session_start=getattr(self, "_session_start", datetime.now().astimezone()),
+                now=now or time_context.now(),
+                session_start=getattr(self, "_session_start", now),
                 substantive_turns=n_turns,
                 work_units=work_units,
             )
@@ -2541,7 +2556,8 @@ class ThreadSession:
             saved.append("Document memory review incomplete. Check Memory for saved items.")
         return "\n".join(saved) or "No excerpts retained by document review."
 
-    def chat(self, user_input: str, on_token=None, *, sources=(), document=None, progress=None) -> str:
+    def chat(self, user_input: str, on_token=None, *, sources=(), document=None, progress=None,
+             received_at=None) -> str:
         """Foreground turn wrapper: marks the foreground BUSY for the whole
         turn so gated background work (critic grades, deliberation rounds)
         yields the GPU, and logs role-tagged timing (role=chat). All turn logic
@@ -2554,6 +2570,7 @@ class ThreadSession:
             self._pending_correction = None
             return "[memory: local recall]\n" + recall.text(
                 recall.report(self.mcm.current_state(),scope,_BUFFER_DIR))
+        self._received_at = time_context.local(received_at) or time_context.now()
         gate = getattr(self, "_fg_gate", None)   # tolerate bare test shims
         if gate is not None:
             gate.begin()
@@ -2601,6 +2618,10 @@ class ThreadSession:
                 if profile["partial"]:
                     partial = True
                     label += " · Partial text. Only extracted passages can be checked."
+                if dates := article_dates.describe(profile):
+                    label += " · " + dates
+                    notes.append(article_dates.describe(profile, time_context.now().date()))
+                    clues.append(dates)
                 report = self._review_document_memory(doc, progress, notes, profile, clues)
                 reports.append(f"{label}\nSource check · {source_quality.summary(profile)}\n{report}")
             receipt = "\n".join(reports)
@@ -2729,6 +2750,16 @@ class ThreadSession:
                         signals=[pool.document_status(b) for b in matches])
                     if assessment:
                         notes.append("Fresh assessment — " + assessment["boundary"])
+        if document_notes is None and hasattr(self, "_exchanges"):
+            # Pasted articles can have date labels too. Only interpret them
+            # within the current message, never as the user's own timestamp.
+            if "\n" in user_input and (dates := article_dates.extract(user_input[:8192])):
+                notes.append(article_dates.describe(dates, self._received_at.date()))
+            intervals = time_context.memory_intervals(
+                self.mcm.current_state(), user_input, window[0]["content"] + "\n".join(notes),
+                self._received_at)
+            if intervals:
+                window[0] = dict(window[0], content=window[0]["content"] + "\n" + intervals)
         if notes or document_notes is not None:
             window = [*window[:-1], dict(window[-1], content=(
                 "Document evidence and model interpretations. "
@@ -2902,6 +2933,9 @@ class ThreadSession:
                 pass
 
         self._messages.append({"role": "assistant", "content": response_text})
+        if hasattr(self, "_exchanges"):
+            self._exchanges.append((self._received_at, time_context.now()))
+            del self._exchanges[:-2]
         if audit is not None and audit.withheld:
             # Do not grade, learn from or deliberate on a rejected verdict.
             self._turn_activity = {"graded": False, "deliberating": False}
@@ -3212,8 +3246,11 @@ class ThreadSession:
                 not final_insight.startswith("(tentative"):
             final_insight = f"(tentative inference, unverified) {final_insight}"
 
+        latest = self._exchanges[-1] if getattr(self, "_exchanges", None) else None
         delta = ThreadDelta(
             thread_id=self.thread_id,
+            last_user_at=latest[0].isoformat() if latest else "",
+            last_reply_at=latest[1].isoformat() if latest else "",
             timestamp=datetime.now(timezone.utc),
             insight_gained=final_insight,
             coherence_score=avg_coherence,

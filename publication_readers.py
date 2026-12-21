@@ -9,6 +9,8 @@ import shutil
 from urllib.parse import unquote, urlsplit
 from zipfile import ZipFile
 
+import article_dates
+
 
 class VisibleHTML(HTMLParser):
     """Extract visible text in source order. Do not load links or run script."""
@@ -16,12 +18,22 @@ class VisibleHTML(HTMLParser):
     boundaries = {"div", "p", "br", "hr", "section", "article", "li", "ul", "ol", "pre",
                   "blockquote", "tr", "h1", "h2", "h3", "h4", "h5", "h6", "header", "footer"}
 
-    def __init__(self):
+    def __init__(self, dates=None):
+        self.dates = dates
         super().__init__()
         self.hidden = []
         self.parts = []
 
     def handle_starttag(self, tag, attrs):
+        # Metadata is never part of the visible extraction or quote evidence.
+        if self.dates is not None and len(self.dates) < 16 and tag in ("meta", "time"):
+            fields = dict(attrs)
+            prop = fields.get("property") or fields.get("itemprop") or fields.get("name") or ""
+            kind = {"article:published_time": "published", "datepublished": "published",
+                    "article:modified_time": "updated", "datemodified": "updated"}.get(prop.lower())
+            value = fields.get("datetime") or fields.get("content") or ""
+            if kind and (day := article_dates.parse(value[:64])):
+                self.dates.append((kind, day.isoformat()))
         if tag in self.ignore:
             self.hidden.append(tag)
         elif not self.hidden and tag in self.boundaries:
@@ -41,14 +53,14 @@ class VisibleHTML(HTMLParser):
             self.parts.append(data)
 
 
-def html_paragraphs(raw, prefix="HTML"):
+def html_paragraphs(raw, prefix="HTML", dates=None):
     if isinstance(raw, bytes):
         encoding = re.search(br'(?i)(?:charset|encoding)\s*=\s*["\x27]?([a-z0-9_-]+)', raw[:2048])
         try:
             raw = raw.decode(encoding[1].decode() if encoding else "utf-8-sig")
         except (LookupError, UnicodeError):
             raw = raw.decode("cp1252", errors="replace")
-    parser = VisibleHTML()
+    parser = VisibleHTML(dates)
     parser.feed(raw)
     parser.close()
     lines = (" ".join(s.split()) for s in "".join(parser.parts).splitlines())

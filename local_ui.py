@@ -247,6 +247,8 @@ class App:
             transfer.install(data,body["name"])
             return "Imported into a new profile. Launch with: python bootstrap.py web --profile "+body["name"]
         if action == "chat":
+            import time_context
+            received_at = time_context.now()
             from inputsafe import sanitize_input
             from seedling import build_chat_session
             text = sanitize_input(body["text"])[0].strip()
@@ -296,7 +298,8 @@ class App:
                 session, _, _ = build_chat_session(self.cfg)
                 session.start()
                 self.session = session
-            answer = (self.session.chat(text, document=document, sources=sources, progress=progress)
+            answer = (self.session.chat(text, document=document, sources=sources, progress=progress,
+                                        received_at=received_at)
                       if attached else self.session.chat(text))
             self.has_document |= attached
             if not body.get("voiceUI"):

@@ -13,6 +13,8 @@ import json
 import uuid
 import provenance as lineage
 import source_quality
+import time_context
+import article_dates
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Literal
@@ -133,6 +135,10 @@ class ThreadDelta:
     # delete'). Defaults False so every existing record loads unchanged.
     quarantined: bool = False
     provenance: dict = field(default_factory=dict)
+    # Offset-aware ISO instants in the existing state JSON. None denotes an
+    # older session without message timing, empty strings a session without chat.
+    last_user_at: str | None = None
+    last_reply_at: str | None = None
 
     def __post_init__(self):
         if not self.provenance:
@@ -219,7 +225,7 @@ class PersonaMemory:
         if not self.facts:
             return "None established."
         top = sorted(self.facts, key=lambda f: f.reinforce_count, reverse=True)[:limit]
-        return "\n".join(f"  - {f.text}" for f in top)
+        return "\n".join(f"  - {f.text}{time_context.saved(f.promoted_at)}" for f in top)
 
 
 # ---------------------------------------------------------------------------
@@ -1007,7 +1013,7 @@ class BeliefMemory:
             return "None yet -- beliefs form as insights survive objection across threads."
         return self.render_records(self._ranked(limit=limit, query=query))
 
-    def render_records(self, records):
+    def render_records(self, records, *, today=None):
         lines = []
         for b in records:
             tag = ("x%d" % b.reinforce_count) if b.reinforce_count > 1 else "new"
@@ -1016,6 +1022,9 @@ class BeliefMemory:
                 line = f"  - Document claim “{b.text}” — {self.document_status(b)}"
                 if note := b.document_note():
                     line += "\n      " + note
+                if dates := article_dates.describe(b.source_profile, today):
+                    line += " " + dates
+            line += time_context.saved(b.formed_at)
             boilerplate = b.source.startswith("document:") and b.dissent in (
                 source_quality.RESIDUAL, source_quality.DEFAULT_DISSENT)
             if b.contested and b.dissent and not boilerplate:
