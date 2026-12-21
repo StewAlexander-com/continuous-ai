@@ -136,7 +136,12 @@ class DocumentMemory(unittest.TestCase):
             self.assertIn(FACT, call.args[0][-1]["content"])
         self.assertEqual(self.s._document_voice.call_count, 3)
         self.assertIn("Weighing document evidence", [c.args[0] for c in progress.call_args_list])
-        self.assertIn(inference, self.s.llm.chat.call_args.kwargs["messages"][-1]["content"])
+        prompt = self.s.llm.chat.call_args.kwargs["messages"][-1]["content"]
+        notes, attachment = prompt.split("End of Aida's private assessments.")
+        self.assertIn(inference, notes)
+        self.assertNotIn(inference, attachment)
+        self.assertIn(FACT, attachment)
+        self.assertNotIn(condition, prompt)
         self.assertNotIn(inference, self.s._messages[-2]["content"])
         self.assertNotIn(inference, reply)
         ledger.assert_not_called()

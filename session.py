@@ -2526,8 +2526,11 @@ class ThreadSession:
                     saved.append(f"{verb} ({location}) “{text}”")
                     if notes is not None:
                         record = pool.beliefs[idx]
-                        notes.append(f"{doc.name}, {location} — {pool.document_status(record)} "
-                                     + record.document_note())
+                        # Keep proposed verification tests in memory. Mixing them
+                        # with the initial review can make them sound like tests
+                        # the author actually ran or recommended.
+                        notes.append(f"Aida's assessment for {location} — "
+                                     f"{pool.document_status(record)} {record.boundary}")
         except document_review.Cancelled:
             raise
         except Exception as exc:
@@ -2707,7 +2710,12 @@ class ThreadSession:
                 "Keep a small margin of doubt internally. Mention uncertainty only if it "
                 "matters to the answer or the user asks. Surface material conflicts. "
                 "Repetition or model agreement alone cannot verify a claim.\n"
-                + "\n".join(notes) + "\n\nUser question\n" + user_input))]
+                + "\n".join(notes)
+                + ("\nEnd of Aida's private assessments. Never attribute these notes "
+                   "to the author. Ground statements about the document in the "
+                   "attachment below. Label your own conclusions separately.\n"
+                   if document_notes is not None else "")
+                + "\n\nUser question\n" + user_input))]
         buffer_for_cove = False
         try:
             import verify as _verify
