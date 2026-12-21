@@ -40,7 +40,7 @@ def build(stage, root):
             pixels = str(size * scale)
             suffix = "@2x" if scale == 2 else ""
             target = icons / f"icon_{size}x{size}{suffix}.png"
-            run("/usr/bin/sips", "-z", pixels, pixels, ROOT / "docs/assets/apple-touch-icon.png",
+            run("/usr/bin/sips", "-z", pixels, pixels, HERE / "launcher.png",
                 "--out", target)
     run("/usr/bin/iconutil", "-c", "icns", "-o", resources / "Aida.icns", icons)
     run("/usr/bin/swiftc", "-target", platform.machine() + "-apple-macosx14.0",
