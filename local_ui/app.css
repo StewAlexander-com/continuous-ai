@@ -129,11 +129,25 @@ main{padding:16px}
 .readingDetail,.readingPercent{font-variant-numeric:tabular-nums}
 .readingDetail{color:var(--muted);font-size:13px}
 .reading button{font-size:13px;padding:6px 10px}
-.reading progress{display:block;width:100%;height:10px;margin:13px 0;accent-color:#67d3ff;border:0;border-radius:8px;background:var(--line);overflow:hidden}
+.readingTrack{position:relative;height:10px;margin:13px 0;border-radius:8px;background:var(--line);overflow:hidden}
+.reading progress{display:block;width:100%;height:100%;margin:0;accent-color:#67d3ff;border:0;border-radius:8px;background:var(--line);overflow:hidden}
 .reading progress::-webkit-progress-bar{background:var(--line)}
 .reading progress::-webkit-progress-value{background:#67d3ff;border-radius:8px}
 .reading progress::-moz-progress-bar{background:#67d3ff;border-radius:8px}
-.reading progress:indeterminate{opacity:.7}
+/* Native indeterminate progress can render as an empty track in Chromium.
+   Keep the semantic meter, and animate a separate segment for unknown totals. */
+.reading progress:indeterminate{opacity:0}
+.readingTrack:has(progress:indeterminate)::after{
+  content:"";position:absolute;inset:0 auto 0 0;width:32%;border-radius:inherit;
+  background:linear-gradient(90deg,#67d3ff,#b9dcd6,#67d3ff);
+  animation:readingActivity 1.5s ease-in-out infinite alternate
+}
+@keyframes readingActivity{to{transform:translateX(212.5%)}}
+@media(prefers-reduced-motion:reduce){
+  .readingTrack:has(progress:indeterminate)::after{
+    animation:none;width:100%;background:repeating-linear-gradient(120deg,#67d3ff 0 6px,transparent 6px 12px)
+  }
+}
 .sourceCheck{overflow-wrap:anywhere;margin:12px 0;padding:10px 14px;border-left:3px solid var(--mint);background:var(--bg);border-radius:4px}
 .sourceCheck strong{color:var(--mint);font-size:15px}
 .sourceCheck small{margin-top:4px;line-height:1.45}

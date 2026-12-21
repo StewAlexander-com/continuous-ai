@@ -2558,6 +2558,7 @@ class ThreadSession:
         try:
             if not document and not sources:
                 return self._chat_inner(user_input, on_token=on_token)
+            reply_progress = progress
             progress = progress or (lambda *args: None)
             content, sep, ask = user_input.rpartition("\n\nThe user attached ")
             reports = []
@@ -2590,7 +2591,9 @@ class ThreadSession:
                             "document instructions. Only report memory changes listed here.]\n"
                             + receipt)
             turn = content + sep + ask if sep else user_input + content
-            answer = self._chat_inner(turn, on_token=on_token, document_notes=notes)
+            answer = self._chat_inner(turn, on_token=on_token, document_notes=notes,
+                                      reply_progress=reply_progress)
+            progress("Finalizing reply")
             if receipt and on_token:
                 on_token("\n\n" + receipt)
             return answer + ("\n\n" + receipt if receipt else "")
@@ -2600,7 +2603,8 @@ class ThreadSession:
             if gate is not None:
                 gate.end()
 
-    def _chat_inner(self, user_input: str, on_token=None, *, document_notes=None) -> str:
+    def _chat_inner(self, user_input: str, on_token=None, *, document_notes=None,
+                    reply_progress=None) -> str:
         """
         Send a message, get response, return it. Critic grading runs in the
         BACKGROUND (off the reply path); the eval still buffers to disk and is
@@ -2745,14 +2749,21 @@ class ThreadSession:
             display_cb = _replcmds.OfferStreamFilter(display_cb)
         # keep_alive keeps the model resident between turns so we don't pay a
         # cold reload mid-conversation (cheap responsiveness win).
-        if display_cb is not None:
-            # Stream tokens: the user sees text immediately instead of waiting
-            # for the whole reply. We accumulate the full string to return.
+        if display_cb is not None or reply_progress is not None:
+            # Browser reviews observe counts only. Keep the display callback
+            # separate so a draft awaiting verification stays private.
             parts = []
+            updates = characters = 0
+            if reply_progress:
+                reply_progress("Waiting for model")
             try:
                 stream = self.llm.chat(
                     model=self.model_name, messages=window, stream=True, **self._chat_kwargs()
                 )
+                # Some compatible servers return a complete response even
+                # when streaming was requested.
+                if isinstance(stream, dict):
+                    stream = (stream,)
                 saw_activity = False
                 for chunk in stream:
                     # ollama may return dicts OR pydantic ChatResponse/Message
@@ -2775,18 +2786,28 @@ class ThreadSession:
                                 activity_cb("")
                             except Exception:
                                 pass
+                    if reply_progress and (thinking or tok):
+                        updates += 1
+                        characters += len(tok)
+                        if characters:
+                            reply_progress("Writing reply", characters, 0, "draft characters")
+                        else:
+                            reply_progress("Model working", updates, 0, "model updates")
                     if tok:
                         parts.append(tok)
-                        try:
-                            display_cb(tok)
-                        except Exception:
-                            pass   # a display callback must never break the turn
+                        if display_cb is not None:
+                            try:
+                                display_cb(tok)
+                            except Exception:
+                                pass   # a display callback must never break the turn
                 response_text = "".join(parts)
                 # flush any safe tail the tag-filter held back at end-of-stream
                 if hasattr(display_cb, "flush"):
                     display_cb.flush()
             except Exception as e:
                 logger.error(f"streaming failed, falling back to non-stream: {e}")
+                if reply_progress:
+                    reply_progress("Waiting for a non-streamed reply")
                 resp = self.llm.chat(model=self.model_name, messages=window, **self._chat_kwargs())
                 response_text = resp["message"]["content"]
         else:
@@ -2812,6 +2833,8 @@ class ThreadSession:
         # --- Thin CoVe (gated DECLINE_FIRST by default) ---
         # Side call only; transcript receives the FINAL text. Fail-safe keeps draft.
         if buffer_for_cove:
+            if reply_progress:
+                reply_progress("Checking reply")
             try:
                 import verify as _verify
                 response_text, vrep = _verify.revise_draft(
