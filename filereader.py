@@ -17,14 +17,15 @@ Honesty rules baked in:
     pretend it read every row.
   * PDFs are extracted to page-marked text (PyMuPDF; optional Tesseract OCR on
     scanned pages). Layout/figures may be lossy; truncation is always announced.
-  * DOCX (.docx) is extracted via python-docx (paragraphs + tables). Legacy .doc
-    is refused with a convert-to-.docx/PDF hint — never guessed.
+  * Word and PDF retain their dedicated readers. Other recognized formats
+    use location-labelled extraction. Only named files are opened.
   * Failed :read paths may offer a numbered pick list only when the named path
     (or glob) is truly absent — never for binary / permission / size / decode
     refusals on a path that exists. Never auto-attached; y / 1-N confirms.
 """
 from __future__ import annotations
 
+import attachment_formats as formats
 import csv
 import difflib
 import errno
@@ -670,7 +671,7 @@ def load_file(path_str: str, max_mb: int | None = None,
     if size > limit:
         return False, (f"{p.name} is {size/1024/1024:.1f} MB -- over the {limit//1024//1024} MB "
                        "attach limit. Raise max_attach_mb in config.yaml, or attach an excerpt."), ""
-    suffix = p.suffix.lower()
+    suffix = formats.suffix(p.name)
     if suffix == ".pdf":
         from pdfreader import load_pdf
         return load_pdf(path_str, max_mb, _resolve_pdf_options(pdf_options), pdfs=sources, progress=progress)
@@ -678,24 +679,36 @@ def load_file(path_str: str, max_mb: int | None = None,
         from docxreader import load_docx
         return load_docx(path_str, max_mb, _resolve_docx_options(pdf_options),
                          progress=progress, sources=sources)
-    if suffix == ".doc":
-        from docxreader import legacy_doc_refusal
-        return False, legacy_doc_refusal(str(p)), ""
+    if suffix in formats.FORMATS and suffix not in formats.TEXT:
+        from document_extract import load
+        return load(p, sources, progress, pdf_options)
     try:
-        raw = p.read_bytes()
+        if suffix == ".log.gz":
+            import gzip
+            import zlib
+            try:
+                with gzip.open(p, "rb") as stream:
+                    raw = stream.read(limit + 1)
+            except (gzip.BadGzipFile, EOFError, zlib.error):
+                return False, "Invalid or incomplete compressed log.", ""
+            if len(raw) > limit:
+                return False, f"Uncompressed log exceeds the {limit//1024//1024} MB limit.", ""
+        else:
+            raw = p.read_bytes()
     except OSError as e:
         if _is_permission_oserror(e):
             return False, _permission_denied_message(str(p)), ""
         return False, f"Cannot read {p}: {e}", ""
-    if _looks_binary(raw):
-        return False, _unreadable_content_message(str(p)), ""
     try:
-        text = raw.decode("utf-8")
+        encoding = ("utf-32" if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff"))
+                    else "utf-16" if raw.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig")
+        text = raw.decode(encoding)
     except UnicodeDecodeError:
-        try:
-            text = raw.decode("latin-1")
-        except Exception:
+        if _looks_binary(raw):
             return False, _unreadable_content_message(str(p)), ""
+        text = raw.decode("latin-1")
+    if "\x00" in text or any(ord(c)<9 for c in text[:4096]):
+        return False, _unreadable_content_message(str(p)), ""
     if sources is not None:
         from document_memory import Source
         sources.append(Source(p.name, text))

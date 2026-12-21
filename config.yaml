@@ -236,9 +236,9 @@ history_window_turns: 24
 max_attach_mb: 50
 
 # PDF extraction (:read on .pdf). PyMuPDF extracts embedded text; sparse/scanned
-# pages optionally use Tesseract OCR when installed (brew install tesseract;
-# pip install pytesseract pillow). OCR never invents text — pages it can't read
-# are marked image-only. Disable OCR to speed up reads of born-digital PDFs only.
+# pages optionally use Tesseract OCR when installed (brew install tesseract).
+# OCR can misread text. Pages without recognized text are marked image-only.
+# Disable PDF OCR to speed up reads of born-digital PDFs only.
 pdf_reader_enabled: true
 pdf_max_pages: 0                    # 0 reads all pages, positive values set a cap
 pdf_min_chars_per_page: 25          # below this, try OCR then mark image-only
@@ -247,7 +247,7 @@ pdf_ocr_enabled: true
 pdf_ocr_dpi_scale: 2.0              # render scale for OCR (higher = slower, sharper)
 
 # DOCX extraction (:read on .docx). python-docx extracts paragraphs + tables.
-# Legacy .doc (Word 97–2003) is not supported — save as .docx or PDF first.
+# Legacy .doc and .ppt use a local LibreOffice conversion when available.
 # Images/charts/layout are omitted with an explicit notice (never invented).
 docx_reader_enabled: true
 docx_max_paragraphs: -1             # -1 reads all paragraphs

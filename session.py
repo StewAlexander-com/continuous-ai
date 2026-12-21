@@ -2572,6 +2572,8 @@ class ThreadSession:
                     ask = f"{document.name} (shown above) and asks: {user_input}"
             for doc in sources:
                 label = doc.coverage() if isinstance(doc, document_memory.PdfDocument) else doc.name
+                if getattr(doc, "notice", ""):
+                    label += " · " + doc.notice
                 progress("Checking document source")
                 clues = []
                 profile = source_quality.inspect(doc, clues)

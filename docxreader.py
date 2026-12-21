@@ -2,8 +2,7 @@
 
 Uses python-docx to extract paragraphs, headings, and tables from Office Open
 XML packages. Layout, images, and embedded objects are not invented — missing
-text is refused plainly. Legacy ``.doc`` (Word 97–2003) is out of scope;
-convert to ``.docx`` or PDF first.
+text is refused plainly. Legacy .doc conversion lives in office_readers.
 """
 from __future__ import annotations
 
@@ -235,13 +234,6 @@ def load_docx(path_str: str, max_mb: int | None = None,
     return extract_docx(p, opts=opts, progress=progress, sources=sources)
 
 
-def legacy_doc_refusal(path_str: str) -> str:
-    """Honest message for Word 97–2003 ``.doc`` (not OOXML)."""
-    name = Path(path_str).name or path_str
-    return (f"{name} is a legacy .doc (Word 97–2003) file — I only extract "
-            ".docx (Office Open XML). Save/export as .docx or PDF, then :read again.")
-
-
 def format_attachment_readers_status_lines(config: dict[str, Any] | None = None) -> list[str]:
     """Printable lines for :setup / :status — PDF + DOCX readiness."""
     c = config or {}
@@ -267,9 +259,12 @@ def format_attachment_readers_status_lines(config: dict[str, Any] | None = None)
     if not docx_on:
         lines.append("  DOCX:       disabled (docx_reader_enabled: false)")
     elif docx_runtime_ready():
-        lines.append("  DOCX:       OK — python-docx (.docx only; not legacy .doc)")
+        lines.append("  DOCX:       OK — python-docx")
     else:
         lines.append("  DOCX:       NEEDS FIX — pip install python-docx  (or bash setup.sh)")
 
-    lines.append("  Tip:        :read ~/path/file.docx   |   legacy .doc → save as .docx/PDF")
+    from office_readers import office_program
+    lines.append("  DOC/PPT:    " + ("OK — local LibreOffice" if office_program() else
+                                      "install LibreOffice for legacy conversion"))
+    lines.append("  Images:     " + ("OCR ready" if ocr_ready else "install Tesseract for OCR"))
     return lines

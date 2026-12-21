@@ -14,6 +14,7 @@ import webbrowser
 
 import bootstrap
 import filereader
+import attachment_formats
 import document_review
 from dataclasses import replace
 import memory_service as mem
@@ -22,7 +23,7 @@ import voicelayer as voice
 import recall
 
 
-_FORMATS = (".txt", ".csv", ".md", ".pdf", ".docx", ".json", ".py", ".log")
+_FORMATS = attachment_formats.FORMATS
 
 
 class ReviewJob:
@@ -181,7 +182,7 @@ class App:
             from selection import browser_select
             return browser_select(body)
         if action == "doctor":
-            return dict(bootstrap.diagnostics(self.cfg), document_limit=self.document_limit,
+            return dict(bootstrap.diagnostics(self.cfg), document_limit=self.document_limit, document_formats=_FORMATS,
                         review_id=self.review_job.id if self.review_job else None,
                         document_review_enabled=self.cfg.get("document_osmosis_enabled", True),
                         active_session=self.session is not None,
@@ -248,9 +249,9 @@ class App:
             if attached:
                 name = sanitize_input(Path(body["filename"]).name)[0]
                 name = name.replace("\n", " ").replace("]", "_").replace("[", "_")
-                suffix = Path(name).suffix.lower()
+                suffix = attachment_formats.suffix(name)
                 if suffix not in _FORMATS:
-                    raise ValueError("Choose a supported text, PDF or DOCX file.")
+                    raise ValueError("Unsupported file. Choose a listed document, text, mail or image format.")
                 if document_path is not None:
                     document = self.load_document(document_path, name, sources, progress)
                 else:
@@ -323,9 +324,9 @@ def make_server(app):
             remaining = n - len(line)
             if not 0 < remaining <= app.document_limit:
                 return self.reply(413, {"error":f"Choose a nonempty document up to {app.document_limit / 2**20:g} MB."})
-            suffix = Path(meta["filename"]).suffix.lower()
+            suffix = attachment_formats.suffix(meta["filename"])
             if suffix not in _FORMATS:
-                raise ValueError("Choose a supported text, PDF or DOCX file.")
+                raise ValueError("Unsupported file. Choose a listed document, text, mail or image format.")
             if not app.guard.acquire(blocking=False):
                 return self.reply(409,{"error":"Aida is busy. Wait for the current task."})
             tmp = None

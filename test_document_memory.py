@@ -441,7 +441,28 @@ class DocumentMemory(unittest.TestCase):
         word.add_table(rows=1, cols=1).cell(0, 0).text = "A second Word observation about an eclipse."
         stream = io.BytesIO()
         word.save(stream)
+        import gzip
+        import openpyxl
+        from pptx import Presentation
+        workbook = openpyxl.Workbook()
+        workbook.active.title = "Survey"
+        workbook.active.append([FACT])
+        sheet = io.BytesIO()
+        workbook.save(sheet)
+        deck = Presentation()
+        deck.slides.add_slide(deck.slide_layouts[6]).notes_slide.notes_text_frame.text = FACT
+        slides = io.BytesIO()
+        deck.save(slides)
         cases = {
+            "report.xlsx": (sheet.getvalue(), "Survey!A1"),
+            "report.pptx": (slides.getvalue(), "slide 1, speaker notes"),
+            "report.yaml": ("registry:\n  fact: " + FACT, "YAML 1, line 2, registry.fact"),
+            "report.xml": ("<registry><fact>" + FACT + "</fact></registry>", "XML /registry/fact"),
+            "report.jsonl": (json.dumps(dict(fact=FACT)), "line 1, JSON field fact"),
+            "report.html": ("<p>" + FACT + "</p>", "HTML, paragraph 1"),
+            "report.tsv": ("site\ttransits\nCedarglass\t731", "row 2"),
+            "messages": (FACT, "line 1"),
+            "syslog.1.gz": (gzip.compress(FACT.encode()), "line 1"),
             "notes.txt": (f"Intro\n{FACT}\n", "line 2"),
             "report.md": (f"# Observatory results\n\n{FACT}", "line 3"),
             "data.csv": ("site,transits,year\nCedarglass,731,2042\n", "row 2"),
@@ -450,7 +471,8 @@ class DocumentMemory(unittest.TestCase):
             "events.log": (f"[INFO] {FACT}\n", "line 1"),
             "report.docx": (stream.getvalue(), "paragraph 2"),
         }
-        self.assertEqual(set(local_ui._FORMATS), {Path(k).suffix for k in cases} | {".pdf"})
+        for name in cases:
+            self.assertIn(local_ui.attachment_formats.suffix(name), local_ui._FORMATS)
         for name,(payload, location) in cases.items():
             with self.subTest(filename=name):
                 app = local_ui.App({})

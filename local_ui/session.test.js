@@ -138,7 +138,8 @@ test("a CSV review shows real progress and polls without uploading again",async(
 
 test("every supported attachment discloses automatic memory review",async()=>{
   const p=await page(new Map(),"#fixture");
-  for(const extension of ["pdf","docx","txt","csv","md","json","py","log"]){
+  for(const extension of ["pdf","docx","txt","csv","md","json","py","log","yaml","yml","xml","jsonl","tsv",
+                          "xlsx","pptx","ods","epub","msg","eml","rtf","html","png","log.gz"]){
     p.get("document").files=[{name:"notes."+extension}];
     p.get("document").onchange();
     assert.match(p.get("filename").textContent,/may remember selected passages/);

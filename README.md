@@ -26,7 +26,7 @@ You should not have to explain the same preferences every time you start a conve
 | --- | --- |
 | Less repetition | Saved facts and preferences that can carry into later sessions |
 | A way to fix mistakes | Plain-language corrections and commands to inspect saved memory |
-| Help with your own files | Support for text, PDF, and DOCX files you choose to attach |
+| Help with your own files | Review documents, logs, workbooks, slides, ebooks, email and scanned text |
 | A way to question saved conclusions | Records that can explain a conclusion, objections to it, and reasons to reconsider it |
 | Chat on your own computer | Local models for replies and background review by default |
 
@@ -90,23 +90,34 @@ To correct a saved fact, tell Aida what is wrong and what it should remember ins
 
 ## Reviewing documents
 
-Choose **Attach file** and send a question, or send just the file for a summary. Aida accepts PDFs, DOCX, TXT, Markdown, CSV, JSON, Python and log files up to **50 MB** by default. To change the limit, set `max_attach_mb` in `config.local.yaml` and restart Aida.
+Choose **Attach file** and send a question, or send just the file for a summary. The default limit is **50 MB per attachment**. Open **Supported files** under the composer to see the file types. Terminal chat uses the same readers with `:read <path>`. To change the limit, set `max_attach_mb` in `config.local.yaml` and restart Aida.
 
 Long documents run as a background job. Aida reads every section of the extracted text, combines the notes for your question and gives one answer. Each progress bar measures the current step. A dense book may take a long time on a local model. Keep the launcher running. You can reload the tab, reopen the workspace or stop the review between steps before saving begins. One review runs at a time. Terminal `:read` also reviews the full extraction when you submit a question or press Enter.
 
-The answer uses condensed notes for long files, so individual details can be lost. Scanned PDFs may need OCR. Figures and embedded objects are outside the text review. PDF and Word extraction have no page, paragraph or table cutoff by default. Local configuration can still impose limits.
+The answer uses condensed notes for long files, so individual details can be lost. Aida reviews the text she can extract. She cannot interpret charts, diagrams or other visual relationships. The review reports limitations such as missed OCR frames and partial iWork extraction. Encrypted files need an unlocked copy. Very large expanded archives and excessively repeated data may be rejected before review.
+
+### Readers and source locations
+
+| Input | What Aida reads and can cite |
+| --- | --- |
+| TXT, MD, Markdown, RST, Python and shell scripts | Text by line. Scripts are never run. |
+| LOG, SYSLOG, OUT, syslog, messages, dmesg and rotated logs | Lines, including common numbered logs and gzip logs such as `auth.log.1.gz`. Expanded logs must fit the attachment limit. |
+| YAML, YML, XML, TOML, JSON, JSONL and NDJSON | Full text for review, with field paths or record lines for memory. YAML aliases are not expanded and XML entities are not fetched. |
+| INI, CFG, CONF, properties, systemd service files and Linux files such as hosts and fstab | Lines with section context where available |
+| CSV and TSV | Rows, with column labels when detected |
+| XLSX, XLS, ODS and Numbers | Sheets and cell ranges. XLSX formulas are shown as text. Other formats may contain cached values. No recalculation. |
+| Word DOCX and DOC, OpenDocument ODT, RTF | Paragraphs, lines or table rows |
+| PowerPoint PPTX and PPT, OpenDocument ODP | Slide text, tables and speaker notes where available |
+| HTML, HTM and EPUB | Local text in reading order, with paragraphs and EPUB spine positions. Remote resources are skipped. |
+| EML and Outlook MSG | Selected headers and one message body. Attachments and embedded messages are excluded. |
+| PDF, PNG, JPEG, JPG, TIF and TIFF | Page text or recognized image text by frame. Check OCR results against the original. |
+| Apple Pages and Keynote | Partial text objects from single-file iWork archives. Object identifiers do not imply slide order. For layout or missing content export to DOCX, PPTX or PDF. |
+
+After upgrading, run `python -m pip install -r requirements.txt` in Aida’s virtual environment or repeat setup. Install **Tesseract** for scanned PDFs and images and **LibreOffice** for legacy DOC, PPT and older iWork files. On macOS these are available through `brew install tesseract` and `brew install --cask libreoffice`. On Debian or Ubuntu use `sudo apt install tesseract-ocr libreoffice`. On Windows put Tesseract on PATH and install LibreOffice in its default location, or set `AIDA_SOFFICE` to the executable. Conversion runs headlessly in a temporary profile with macros disabled. Format support depends on the installed converter. Use trusted files.
 
 ### Document memory
 
-Aida can remember useful evidence from every supported document type. When you submit a document, the local review model selects passages or structured values from the original extraction. It can choose none. Aida shows what she saved and where it came from. Look in **Memory → Model conclusions** or ask about the topic in a later chat. Document claims are unverified. Ranking and archival affect recall.
-
-| Source | Location shown with the saved item |
-| --- | --- |
-| PDF | Page |
-| Word (DOCX) | Paragraph or table and row |
-| CSV | Row, with column labels when detected |
-| JSON | Field path |
-| Text, Markdown, Python and logs | Line |
+The local review model can select useful passages or structured values from each supported document. It can choose none. Aida shows the selected text and its source location. Look in **Memory → Model conclusions** or ask about the topic later. Ranking and archival affect recall. Redact credentials and private data before attaching logs, mail or configuration files. The complete text may reach the conversation even when the memory selector skips sensitive fields.
 
 During **Weighing document evidence**, Aida considers what each selected passage might imply, tests objections and looks for evidence that would change her view. She can keep a short tentative interpretation alongside the original excerpt. If the model cannot produce a usable assessment, the excerpt can still be saved. Set `deliberation_enabled` to `false` to skip these extra model calls.
 

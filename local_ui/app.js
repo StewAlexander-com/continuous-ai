@@ -629,7 +629,12 @@ async function connect(){
     const status=await api("doctor");
     documentLimit=status.document_limit||0;
     documentReview=!!status.document_review_enabled;
-    if(documentLimit)$("document").title="Documents up to "+documentLimit/2**20+" MB";
+    if(documentLimit){
+      const help="Documents up to "+documentLimit/2**20+" MB · "+(status.document_formats||[]).join(", ");
+      $("fileTypes").textContent=help+" · Linux files such as syslog, messages, hosts and fstab";
+      $("document").title=help;
+      $("document").parentElement?.setAttribute("title",help);
+    }
     system(status);
     $("continuing").hidden=!status.active_session;
     try{
