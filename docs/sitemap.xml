@@ -3,12 +3,14 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://www.honest-aida.ai/</loc>
-    <lastmod>2026-08-23</lastmod>
+    <lastmod>2026-12-21</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
     <image:image>
-      <image:loc>https://www.honest-aida.ai/assets/og-image.jpg</image:loc>
-      <image:title>Aida grows with you</image:title>
+      <image:loc>https://www.honest-aida.ai/assets/aida-ribbon.png</image:loc>
+    </image:image>
+    <image:image>
+      <image:loc>https://www.honest-aida.ai/assets/aida-reconsider.jpg</image:loc>
     </image:image>
   </url>
 </urlset>
