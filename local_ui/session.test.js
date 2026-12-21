@@ -16,7 +16,7 @@ async function page(store,hash="",mode="ok"){
     return elements.get(id);
   };
   const location={hash};
-  const ctx={location,window:{addEventListener(){}},history:{replaceState(_,__,url){
+  const ctx={location,Blob,TextDecoderStream,window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
     getElementById:get,createElement:element,
@@ -24,11 +24,15 @@ async function page(store,hash="",mode="ok"){
   },sessionStorage:{
     getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
   },fetch:async (url,opts)=>{
+    if(url==="/pdf"){
+      calls.push(["pdf",opts.headers["X-Aida"],opts.body]);
+      return new Response('{"progress":"Reviewing"}\n{"data":{"text":"Saved","enabled":false}}\n');
+    }
     const action=JSON.parse(opts.body).action;
     calls.push([action,opts.headers["X-Aida"]]);
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
-    const data=action==="doctor"?{models:[],chat:"local",review:"local",active_session:mode==="active"}:
+    const data=action==="doctor"?{models:[],pdf_limit:7*2**20,chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
   }};
@@ -88,4 +92,25 @@ test("loss during send leaves delivery uncertain without repeating the turn",asy
   assert.equal(p.get("send").disabled,false);
   assert.equal(p.get("question").value,"Synthetic draft");
   assert.equal(p.calls.filter(x=>x[0]==="chat").length,1);
+});
+
+test("PDF uses raw upload and server size limit, keeping the draft on rejection",async()=>{
+  const p=await page(new Map(),"#fixture");
+  const limit=7*2**20;
+  const file=size=>Object.assign(new Blob([new Uint8Array(size)]),{name:"Atlas.PDF"});
+  for(const size of [0,limit+1]){
+    p.get("document").files=[file(size)];
+    await p.send();
+    assert.match(p.get("notice").textContent,/PDF up to 7 MB/);
+    assert.equal(p.get("question").value,"Synthetic draft");
+    assert.equal(p.calls.length,2);
+  }
+  p.get("document").files=[file(limit)];
+  await p.send();
+  assert.deepEqual(p.calls[2].slice(0,2),["pdf","fixture"]);
+  const blob=p.calls[2][2];
+  const line=await blob.slice(0,blob.size-limit).text();
+  assert.equal(JSON.parse(line).filename,"Atlas.PDF");
+  assert.equal(line.at(-1),"\n");
+  assert.equal(p.get("question").value,"");
 });

@@ -13,6 +13,7 @@ import threading
 import webbrowser
 
 import bootstrap
+import filereader
 import memory_service as mem
 import memory_transfer as transfer
 import voicelayer as voice
@@ -28,6 +29,8 @@ class App:
         self.utterance = None
         self.has_document = False
         self.synth = threading.Lock()
+        self.pdf_limit = filereader.max_attach_bytes(cfg.get("max_attach_mb"))
+        self.pdf_cursor = None
 
     def voice_result(self, text, spoken=None, note=""):
         """Expose only an opaque handle to the last approved utterance."""
@@ -81,12 +84,36 @@ class App:
         if self.session:
             self.session.end()
             self.session = None
+        self.pdf_cursor = None
         self.has_document = False
 
     def state(self):
         return mem.describe(mem.load())
 
-    def call(self, body):
+    def pdf_turn(self, path, name, question, pdfs):
+        if path is not None:
+            if not name.lower().endswith(".pdf"):
+                raise ValueError("Choose a PDF file.")
+            ok, label, content = filereader.load_file(
+                str(path), self.cfg.get("max_attach_mb"), pdf_options=self.cfg, pdfs=pdfs)
+            if not ok:
+                raise ValueError(label)
+            from dataclasses import replace
+            pdfs[0] = replace(pdfs[0], name=name)
+            content = content.replace("File: " + label, "File: " + name, 1)
+            offset, number = 0, 1
+        elif self.pdf_cursor:
+            name, content, offset, number = self.pdf_cursor
+        else:
+            raise ValueError("No more PDF text available.")
+        ctx = (self.cfg.get("chat_options") or {}).get("num_ctx") or 4096
+        chunk = filereader.read_chunk(content, name, char_offset=offset,
+                                      budget=max(2000, (ctx - 2500) * 2), chunk_no=number)
+        cursor = None if chunk["done"] else (name, content, chunk["next_offset"], number+1)
+        turn = chunk["block"] + "\n\nThe user attached " + name + " (shown above) and asks: " + question
+        return turn, cursor
+
+    def call(self, body, *, pdf_path=None, progress=None):
         action = body["action"]
         if action == "verify_recall":
             return recall.verify(body["receipt"],mem.load())
@@ -112,7 +139,9 @@ class App:
             from selection import browser_select
             return browser_select(body)
         if action == "doctor":
-            return dict(bootstrap.diagnostics(self.cfg), active_session=self.session is not None,
+            return dict(bootstrap.diagnostics(self.cfg), pdf_limit=self.pdf_limit,
+                        pdf_review=self.cfg.get("document_osmosis_enabled", True),
+                        active_session=self.session is not None,
                         selection_preview=os.getenv("AIDA_SELECTION_PREVIEW") == "1",
                         shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
         if action == "models":
@@ -154,7 +183,9 @@ class App:
             if not text:
                 raise ValueError("Enter a question.")
             self.utterance = None
-            scope = recall.intent(text) if not body.get("file") else None
+            attached = pdf_path is not None or "file" in body
+            more = not attached and text.lower() == ":more"
+            scope = recall.intent(text) if not attached else None
             if scope:
                 # No chat session, model, transcript write or speech for a source check.
                 receipt = recall.report(mem.load(),scope)
@@ -162,7 +193,7 @@ class App:
                     return recall.text(receipt)
                 return dict(self.voice_result(receipt["answer"],note="Local records · Text only"),
                             recall=receipt)
-            if body.get("voiceUI") and not body.get("file"):
+            if body.get("voiceUI") and not attached:
                 low = text.lower()
                 intent = voice.detect_voice_intent(text)
                 if intent:
@@ -171,21 +202,33 @@ class App:
                     return self.voice_command("quiet")
                 if low == ":voice" or low.startswith(":voice "):
                     return self.voice_command(low[6:].strip() or "status")
-            if body.get("file"):
-                import filereader
-                filename = body["filename"]
-                suffix = Path(filename).suffix.lower()
+            pdfs = []
+            cursor = None
+            if more:
+                text, cursor = self.pdf_turn(None, "", "Explain this next excerpt.", pdfs)
+            elif attached:
+                name = sanitize_input(Path(body["filename"]).name)[0]
+                name = name.replace("\n", " ").replace("]", "_").replace("[", "_")
+                suffix = Path(name).suffix.lower()
                 if suffix not in (".txt",".csv",".md",".pdf",".docx",".json",".py",".log"):
                     raise ValueError("Choose a supported text, PDF or DOCX file.")
-                raw = base64.b64decode(body["file"],validate=True)
-                with tempfile.TemporaryDirectory() as tmp:
-                    path = Path(tmp)/("selection"+suffix)
-                    path.write_bytes(raw)
-                    ok, block = filereader.read_attachment(str(path))
-                    if not ok:
-                        raise ValueError(block)
-                    name = sanitize_input(Path(filename).name)[0][:120]
-                    text = block.replace(path.name,name,1)+"\n\nThe user attached "+name+" (shown above) and asks: "+text
+                if pdf_path is not None:
+                    text, cursor = self.pdf_turn(pdf_path, name, text, pdfs)
+                else:
+                    raw = base64.b64decode(body["file"],validate=True)
+                    limit = self.pdf_limit if suffix == ".pdf" else 5_000_000
+                    if not 0 < len(raw) <= limit:
+                        raise ValueError("Empty file or attachment limit exceeded.")
+                    with tempfile.TemporaryDirectory() as tmp:
+                        path = Path(tmp)/("selection"+suffix)
+                        path.write_bytes(raw)
+                        if suffix == ".pdf":
+                            text, cursor = self.pdf_turn(path, name, text, pdfs)
+                        else:
+                            ok, block = filereader.read_attachment(str(path), pdf_options=self.cfg)
+                            if not ok:
+                                raise ValueError(block)
+                            text = block.replace(path.name,name,1)+"\n\nThe user attached "+name+" (shown above) and asks: "+text
             if not self.session:
                 names = bootstrap.installed(self.cfg)
                 for role in ("model_name","base_model"):
@@ -194,8 +237,14 @@ class App:
                 session, _, _ = build_chat_session(self.cfg)
                 session.start()
                 self.session = session
-            self.has_document |= bool(body.get("file"))
-            answer = self.session.chat(text)
+            self.has_document |= attached
+            answer = (self.session.chat(text, pdfs=pdfs, progress=progress)
+                      if pdfs else self.session.chat(text))
+            if attached or more:
+                self.pdf_cursor = cursor
+                if cursor:
+                    answer += (f"\n\nChat excerpt ends at character {cursor[2]:,} of "
+                               f"{len(cursor[1]):,}. Send :more for the next part.")
             if not body.get("voiceUI"):
                 return answer
             from seedling import route_final_voice
@@ -211,7 +260,21 @@ def make_server(app):
         def log_message(self,*args):
             pass
 
+        streaming = False
+
+        def progress(self, message):
+            if not self.streaming:
+                self.send_response(200)
+                self.send_header("Content-Type","application/x-ndjson")
+                self.send_header("Cache-Control","no-store")
+                self.end_headers()
+                self.streaming = True
+            self.wfile.write(json.dumps({"progress":message}).encode()+b"\n")
+
         def reply(self,status,value,mime="application/json"):
+            if self.streaming:
+                self.wfile.write(json.dumps(value).encode()+b"\n")
+                return
             raw = value if isinstance(value,bytes) else json.dumps(value).encode()
             self.send_response(status)
             self.send_header("Content-Type",mime+"; charset=utf-8")
@@ -231,15 +294,52 @@ def make_server(app):
             name,kind = files[self.path]
             self.reply(200,(bootstrap.ROOT/"local_ui"/name).read_bytes(),kind)
 
+        def upload_pdf(self, n):
+            # One bounded JSON line, then the raw PDF. No base64 expansion or
+            # user-supplied path on disk. Hold the app lock while receiving it.
+            maximum = 64 * 1024
+            if not 0 < n <= app.pdf_limit + maximum:
+                return self.reply(413, {"error":"PDF request exceeds the size limit."})
+            line = self.rfile.readline(min(n, maximum))
+            if not line.endswith(b"\n"):
+                raise ValueError("PDF message too long or incomplete.")
+            meta = json.loads(line)
+            if (not isinstance(meta, dict) or not isinstance(meta.get("text"), str)
+                    or not isinstance(meta.get("filename"), str) or len(meta["filename"]) > 255):
+                raise ValueError("Invalid PDF message or filename.")
+            remaining = n - len(line)
+            if not 0 < remaining <= app.pdf_limit:
+                return self.reply(413, {"error":f"Choose a nonempty PDF up to {app.pdf_limit / 2**20:g} MB."})
+            with tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp)/"selection.pdf"
+                with path.open("wb") as out:
+                    while remaining:
+                        data = self.rfile.read(min(remaining, 1024*1024))
+                        if not data:
+                            raise ValueError("Incomplete PDF upload.")
+                        out.write(data)
+                        remaining -= len(data)
+                self.progress("Extracting PDF text…")
+                body = dict(action="chat", text=meta["text"], filename=meta["filename"], voiceUI=True)
+                result = app.call(body, pdf_path=path, progress=self.progress)
+                self.reply(200, {"data":result})
+
         def do_POST(self):
-            if (self.path!="/api" or self.headers.get("Origin")!="http://"+host
+            if (self.path not in ("/api", "/pdf") or self.headers.get("Origin")!="http://"+host
                     or self.headers.get("Host")!=host
                     or not hmac.compare_digest(self.headers.get("X-Aida","").encode(),key.encode())):
                 return self.reply(403,{})
             try:
                 n = int(self.headers.get("Content-Length","0"))
+                if self.path == "/pdf":
+                    if not app.guard.acquire(blocking=False):
+                        return self.reply(409,{"error":"Aida is busy. Wait for the current task."})
+                    try:
+                        return self.upload_pdf(n)
+                    finally:
+                        app.guard.release()
                 if not 0<n<8_000_000:
-                    return self.reply(413,{"error":"File too large. Limit: 5 MB."})
+                    return self.reply(413,{"error":"Request too large. Use Attach file for PDFs."})
                 body=json.loads(self.rfile.read(n))
                 # Rendering runs separately so Stop, mute and text remain responsive.
                 if body.get("action") == "audio":

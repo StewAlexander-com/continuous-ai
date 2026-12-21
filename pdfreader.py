@@ -23,6 +23,19 @@ DEFAULT_PDF_OCR_DPI_SCALE = 2.0
 
 
 @dataclass(frozen=True)
+class PdfDocument:
+    """Actual page boundaries, independent of any text in the PDF."""
+    name: str
+    total: int
+    pages: tuple[str, ...]
+
+    def coverage(self):
+        missing = self.pages.count("")
+        return (f"{self.name} · Checked {len(self.pages)} of {self.total} pages. "
+                f"{missing} without readable text. Figures excluded.")
+
+
+@dataclass(frozen=True)
 class PdfOptions:
     enabled: bool = True
     max_pages: int = DEFAULT_PDF_MAX_PAGES
@@ -91,7 +104,8 @@ def _page_body(page, fitz, *, opts: PdfOptions) -> tuple[str, str]:
     return "", "image-only"
 
 
-def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, str, str]:
+def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
+                pdfs: list[PdfDocument] | None = None) -> tuple[bool, str, str]:
     """Extract page-marked text from a user-named PDF. Returns (ok, name_or_err, text)."""
     options = opts or PdfOptions()
     if not options.enabled:
@@ -124,11 +138,13 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, st
         text_pages = 0
         ocr_pages = 0
         image_only_pages: list[int] = []
+        pages = []
         sections: list[str] = []
 
         for idx in range(pages_to_read):
             page = doc.load_page(idx)
             body, method = _page_body(page, fitz, opts=options)
+            pages.append(body)
             page_no = idx + 1
             if method == "image-only":
                 image_only_pages.append(page_no)
@@ -194,13 +210,16 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None) -> tuple[bool, st
             )
 
         body = "\n".join(header_lines) + "\n\n" + "\n\n".join(sections)
+        if pdfs is not None:
+            pdfs.append(PdfDocument(name, total_pages, tuple(pages)))
         return True, name, body
     finally:
         doc.close()
 
 
 def load_pdf(path_str: str, max_mb: int | None = None,
-             opts: PdfOptions | None = None) -> tuple[bool, str, str]:
+             opts: PdfOptions | None = None,
+             pdfs: list[PdfDocument] | None = None) -> tuple[bool, str, str]:
     """Validate + extract a user-named PDF. Size check mirrors load_file()."""
     _DEFAULT_MAX_MB = 50
     if not path_str or not path_str.strip():
@@ -218,4 +237,4 @@ def load_pdf(path_str: str, max_mb: int | None = None,
     if size > limit:
         return False, (f"{p.name} is {size/1024/1024:.1f} MB -- over the {limit//1024//1024} MB "
                        "attach limit. Raise max_attach_mb in config.yaml, or attach an excerpt."), ""
-    return extract_pdf(p, opts=opts)
+    return extract_pdf(p, opts=opts, pdfs=pdfs)

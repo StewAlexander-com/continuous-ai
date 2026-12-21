@@ -88,6 +88,14 @@ To correct a saved fact, tell Aida what is wrong and what it should remember ins
 
 </details>
 
+## Reading and remembering PDFs
+
+Attach a PDF in the browser or use `:read` in terminal chat. Both accept up to **50 MB** by default. Change `max_attach_mb` in `config.local.yaml` and restart Aida to adjust the limit. Extraction checks up to `pdf_max_pages` (500 by default). Scans may require OCR. The reply reports coverage and missing text. For a long PDF, send `:more` to continue through the chat excerpts.
+
+When you send the attachment, the local review model also considers short passages across the extracted pages, including pages beyond the first chat excerpt. Large documents can take several minutes. Aida shows which passages she kept and their page numbers. She can select none. These are unverified document claims in **Memory**. Ask about the topic in a later chat to use them. As with other beliefs, ranking and archival affect recall.
+
+The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off PDF passage selection. Ordinary chat history and session summaries still apply. Use `:forget-doc filename.pdf` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
+
 ## What stays on your computer<a name="configuration"></a>
 
 Open **Source & identity** on a memory to compare its original source with its latest correction.

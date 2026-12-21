@@ -904,6 +904,13 @@ def _dispatch_voice_after_reply(
                              "or type ':voice off' to mute]"))
 
 
+def _pdf_review_args(read_state):
+    # Staging alone must not trigger model calls or memory writes. Review once
+    # on submission, not again when the reader pages through with :more.
+    pdfs = (read_state or {}).pop("pdfs", ())
+    return {"pdfs": pdfs} if pdfs else {}
+
+
 def _stream_turn(session, turn_text: str, *,
                  voice_prefs: dict | None = None,
                  read_state: dict | None = None,
@@ -923,7 +930,7 @@ def _stream_turn(session, turn_text: str, *,
         _writer.feed(tok)
 
     try:
-        response = session.chat(turn_text, on_token=_on_token)
+        response = session.chat(turn_text, on_token=_on_token, **_pdf_review_args(read_state))
     finally:
         _spinner.stop()
     if _writer is not None:
@@ -1687,8 +1694,9 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
     path, path_notice = filereader.resolve_read_path(path)
     if path_notice:
         print("  " + ui.dim(f"[{path_notice}]"))
+    pdfs = []
     ok, name_or_err, text = filereader.load_path(
-        path, max_mb=config.get("max_attach_mb"), pdf_options=config)
+        path, max_mb=config.get("max_attach_mb"), pdf_options=config, pdfs=pdfs)
     if not ok:
         opts = filereader.read_suggest_options_from_config(config)
         candidates: list[str] = []
@@ -1813,6 +1821,8 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
                        "chunk_no": chunk["chunk_no"],
                        "kind": "file", "staged": [chunk["block"]],
                        "source_path": str(Path(path).expanduser().resolve())})
+    if pdfs:
+        read_state["pdfs"] = pdfs
     if question:
         # One-shot: the user asked up front — answer on chunk 1 now (unchanged).
         # Paging state is kept so ':more' still works afterward if they want it.
@@ -2484,7 +2494,7 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
                 _reply_writer.feed(tok)
 
             try:
-                response = session.chat(turn_text, on_token=_on_token)
+                response = session.chat(turn_text, on_token=_on_token, **_pdf_review_args(read_state))
             finally:
                 _spinner.stop()                     # also clears the [memory]/no-stream paths
 

@@ -52,6 +52,9 @@ jobs:
       - name: Browser default, close and reopen, profile isolation and restart
         run: python test_browser_launcher.py
 
+      - name: PDF uploads, passage selection and cross-session memory
+        run: python test_pdf_memory.py
+
       - name: Verify evidence-backed recall without inference
         run: python test_recall.py
 

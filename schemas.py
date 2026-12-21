@@ -921,6 +921,8 @@ class BeliefMemory:
         for b in ranked:
             tag = ("x%d" % b.reinforce_count) if b.reinforce_count > 1 else "new"
             line = "  - %s  [%s]" % (b.text, tag)
+            if b.source.startswith("document:"):
+                line = f"  - Unverified document claim “{b.text}” [{tag}]"
             if b.contested and b.dissent:
                 line += "\n      (standing objection: %s)" % b.dissent
             lines.append(line)
