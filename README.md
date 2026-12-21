@@ -108,6 +108,12 @@ Aida can remember useful evidence from every supported document type. When you s
 | JSON | Field path |
 | Text, Markdown, Python and logs | Line |
 
+During **Weighing document evidence**, Aida considers what each selected passage might imply, tests objections and looks for evidence that would change her view. She can keep a short tentative interpretation alongside the original excerpt. If the model cannot produce a usable assessment, the excerpt can still be saved. Set `deliberation_enabled` to `false` to skip these extra model calls.
+
+Ask a follow-up like “Compare the Westmere inventory figures. What do they imply?” to have Aida reconsider up to two matching active excerpts together. That comparison informs the reply. Aida treats her background knowledge as a plausibility check. She flags matching wording in other files and possible disagreements over negation or numbers. Files can share an underlying source, and a repeated claim can still be wrong.
+
+To record your own view, send **I confirm** or **I dispute** followed by the exact saved passage in a separate message. For example, `I dispute “The museum catalogued 637 amber specimens in 2017.”` updates matching active excerpts. A later message can change your view. Feedback stays in the local profile and is excluded from memory exports. Open **Memory → Model conclusions** to inspect the evidence. Even a supported claim stays open to revision.
+
 The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off passage selection. Ordinary chat history and session summaries still apply. Remove credentials and private data before sharing files. Use `:forget-doc filename.ext` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
 
 ## What stays on your computer<a name="configuration"></a>

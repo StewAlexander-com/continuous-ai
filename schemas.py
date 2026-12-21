@@ -301,10 +301,22 @@ class DeliberatedBelief:
     optionality: dict | None = None
     provenance: dict = field(default_factory=dict)
 
+    # Local user stance on a specific document claim. Not a model confidence score.
+    document_feedback: str = ""
+
     def __post_init__(self):
         if not self.provenance:
             self.provenance = lineage.start(lineage.belief_kind(self.source),
                                             self.source_thread_id, self.formed_at)
+
+    def document_note(self) -> str:
+        """Keep a source-bound inference visibly distinct from the quotation."""
+        if not self.source.startswith("document:") or not self.boundary:
+            return ""
+        note = self.boundary
+        if self.disconfirmers:
+            note += " Evidence that could change this view — " + self.disconfirmers[0]
+        return note
 
     def apply_envelope(self, envelope: dict | None) -> None:
         """Merge optional envelope fields. Empty incoming values do not wipe
@@ -460,6 +472,41 @@ class BeliefMemory:
         remaining = iter(b)
         return all(word in remaining for word in a)
 
+    @staticmethod
+    def claim_key(text):
+        return PersonaMemory._norm(" ".join(text.split())).rstrip(".")
+
+    def document_status(self, record):
+        """Recompute support from live records. Repetition and withdrawn sources don't count."""
+        import re
+        if not record.source.startswith("document:"):
+            return ""
+        key = self.claim_key(record.text)
+        mentions = set()
+        conflict = self.conflict_index(record.text) >= 0
+        for peer in self.beliefs:
+            if peer.id == record.id or peer.kind != "insight" or not peer.source.startswith("document:"):
+                continue
+            other = self.claim_key(peer.text)
+            if key == other:
+                if peer.source != record.source:
+                    mentions.add(peer.source)
+            elif re.sub(r"\d+", "#", key) == re.sub(r"\d+", "#", other):
+                # Could just be a different reporting period. Never infer which is right.
+                conflict = True
+        signals = []
+        if record.document_feedback == "dispute":
+            signals.append("User disputes this claim.")
+        elif record.document_feedback == "confirm":
+            signals.append("User confirms this claim.")
+        if conflict:
+            signals.append("Related claims differ. Check scope and evidence before relying on this.")
+        if mentions:
+            signals.append("Other files with matching wording — %d. Independence unknown." % len(mentions))
+        if not signals:
+            return "Unverified. Treat as a claim that could be wrong."
+        return " ".join(signals) + " Remains uncertain."
+
     def _equivalent_index(self, text: str, source=None):
         """Index of an existing belief lexically equivalent to `text`, or None.
         Deterministic; no model involvement."""
@@ -505,7 +552,9 @@ class BeliefMemory:
         # The belief is still added below if the caller doesn't handle it, so a
         # contradiction can never cause silent loss.
         cidx = self.conflict_index(text)
-        if cidx >= 0:
+        # Keep competing source excerpts as claims, without adjudicating or
+        # promoting a winner. They still pass through dedup and the active cap.
+        if cidx >= 0 and not (kind == "insight" and source.startswith("document:")):
             self._last_conflict_index = cidx
             nb = DeliberatedBelief(
                 text=text, dissent=dissent, agreement=agreement, contested=contested,
@@ -916,13 +965,17 @@ class BeliefMemory:
         order (signal_score + keyword-relevance boost)."""
         if not self.beliefs:
             return "None yet -- beliefs form as insights survive objection across threads."
-        ranked = self._ranked(limit=limit, query=query)
+        return self.render_records(self._ranked(limit=limit, query=query))
+
+    def render_records(self, records):
         lines = []
-        for b in ranked:
+        for b in records:
             tag = ("x%d" % b.reinforce_count) if b.reinforce_count > 1 else "new"
             line = "  - %s  [%s]" % (b.text, tag)
             if b.source.startswith("document:"):
-                line = f"  - Unverified document claim “{b.text}” [{tag}]"
+                line = f"  - Unverified document claim “{b.text}” — {self.document_status(b)}"
+                if note := b.document_note():
+                    line += "\n      " + note
             if b.contested and b.dissent:
                 line += "\n      (standing objection: %s)" % b.dissent
             lines.append(line)

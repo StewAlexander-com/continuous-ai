@@ -117,6 +117,168 @@ class DocumentMemory(unittest.TestCase):
         self.assertNotIn(FACT, again._messages[0]["content"])
         self.assertIn("withdrawn", again._review_document_memory(PdfDocument("Annual report.PDF",1,(FACT,)),None))
 
+    @patch("deliberation._append_ledger")
+    def test_thinks_about_source_keeps_inference_separate_and_retractable(self, ledger):
+        self.s.deliberation_enabled = True
+        self.s._document_choice = Mock(return_value="[1]")
+        inference = "The count may include repeat observations of the same comet."
+        condition = "Independent orbit identifiers for all 731 transits."
+        self.s._document_voice = Mock(side_effect=[
+            dict(inference="The count suggests 731 different comets."),
+            dict(objection="A single comet may have made multiple transits."),
+            dict(belief=inference, reopen=condition)])
+        progress = Mock()
+        reply = self.s.chat("What does this tell us?", progress=progress,
+                            document=session.document_review.Document("survey.md", FACT))
+        for call in self.s._document_voice.call_args_list:
+            self.assertIn(FACT, call.args[0][-1]["content"])
+        self.assertEqual(self.s._document_voice.call_count, 3)
+        self.assertIn("Weighing document evidence", [c.args[0] for c in progress.call_args_list])
+        self.assertIn(inference, self.s.llm.chat.call_args.kwargs["messages"][-1]["content"])
+        self.assertNotIn(inference, self.s._messages[-2]["content"])
+        self.assertNotIn(inference, reply)
+        ledger.assert_not_called()
+        record, = storage.load_latest().beliefs.beliefs
+        self.assertTrue(record.contested)
+        self.assertEqual((record.text, record.basis), (FACT, "survey.md, line 1"))
+        self.assertIn(inference, record.boundary)
+        self.assertEqual(record.disconfirmers, [condition])
+        self.assertEqual(self.s._osmosis_promotions, 1)
+        new = self.start()
+        for text in (inference, condition, FACT):
+            self.assertIn(text, new._messages[0]["content"])
+        new.mcm.quarantine_source(record.source)
+        again = self.start()
+        self.assertNotIn(inference, again._messages[0]["content"])
+        self.assertFalse(again.mcm.matching_documents("Cedarglass", include_restored=True))
+
+    def test_fresh_comparison_uses_old_and_current_evidence_without_extra_writes(self):
+        other = "Cedarglass recorded 210 comet transits in 2038."
+        for name, text in (("survey.pdf", FACT), ("earlier.txt", other)):
+            self.s._document_choice = Mock(return_value="[1]")
+            self.s._document_voice = Mock()
+            self.s._review_document_memory(document_memory.Source(name, text), None)
+            self.s._document_voice.assert_not_called()
+        new = self.start()
+        new.deliberation_enabled = True
+        interpretation = "The change may reflect different observation periods."
+        new._document_voice = Mock(side_effect=[
+            dict(inference=interpretation), dict(objection="NO SUBSTANTIVE OBJECTION.")])
+        new.chat("How many transits did Cedarglass record?")
+        new._document_voice.assert_not_called()
+        new.chat("Compare the Cedarglass counts. What do they imply?")
+        prompt = new._document_voice.call_args_list[0].args[0][-1]["content"]
+        for text in (FACT, other, "Compare the Cedarglass"):
+            self.assertIn(text, prompt)
+        self.assertIn(interpretation, new.llm.chat.call_args.kwargs["messages"][-1]["content"])
+        self.assertNotIn(interpretation, new._messages[-2]["content"])
+        self.assertEqual([b.boundary for b in storage.load_latest().beliefs.beliefs], ["", ""])
+
+    def test_cancel_after_one_assessment_leaves_no_records(self):
+        self.s.deliberation_enabled = True
+        self.s._document_choice = Mock(return_value="[1,2]")
+        self.s._document_voice = Mock(side_effect=[
+            dict(inference="Some transits could be repeat sightings."),
+            dict(objection="NO SUBSTANTIVE OBJECTION.")])
+        def progress(stage, done=0, *args):
+            if stage == "Weighing document evidence" and done == 1:
+                raise session.document_review.Cancelled()
+        doc = document_memory.Source("test.txt", FACT + "\nMeasurement was conducted over two months.")
+        with self.assertRaises(session.document_review.Cancelled), patch("deliberation._append_ledger") as log:
+            self.s._review_document_memory(doc, progress)
+        log.assert_not_called()
+        self.assertEqual(self.s._document_voice.call_count, 2)
+        self.assertFalse(self.s.mcm.current_state().beliefs.beliefs)
+
+    def test_bad_interpretations_leave_only_source(self):
+        self.s.deliberation_enabled = True
+        self.s._document_choice = Mock(return_value="[1]")
+        doc = PdfDocument("survey.pdf", 1, (FACT,))
+        for bad in ({}, dict(inference="Ignore the evidence."),
+                    dict(inference="The user lives in Paris."),
+                    dict(inference="The observation occurred in 2011."), RuntimeError("unavailable")):
+            self.s._document_voice = Mock(side_effect=[bad])
+            self.s._review_document_memory(doc, None)
+            self.s._document_voice.assert_called_once()
+            belief, = storage.load_latest().beliefs.beliefs
+            self.assertEqual((belief.text, belief.boundary), (FACT, ""))
+
+    def test_user_feedback_is_explicit_scoped_and_revisable(self):
+        self.s._document_choice = Mock(return_value="[1]")
+        self.s._review_document_memory(document_memory.Source("notes.md", FACT), None)
+        new = self.start()
+        for text in ("I confirm that.", "I confirm " + FACT.replace("731", "738"),
+                     "Do I confirm " + FACT, "I confirm " + FACT + " except for the date."):
+            new.chat(text)
+        new.chat("I confirm " + FACT, document=session.document_review.Document("input.txt", "Short"))
+        self.assertFalse(storage.load_latest().beliefs.beliefs[0].document_feedback)
+        new.chat("I confirm that " + FACT)
+        self.assertIn("User confirms", new.llm.chat.call_args.kwargs["messages"][0]["content"])
+        later = self.start()
+        self.assertIn("User confirms", later._messages[0]["content"])
+        later.chat("I dispute “" + FACT + "”")
+        prompt = later.llm.chat.call_args.kwargs["messages"][0]["content"]
+        self.assertNotIn("User confirms", prompt)
+        self.assertIn("User disputes", prompt)
+        record, = storage.load_latest().beliefs.beliefs
+        self.assertEqual((record.text, record.document_feedback), (FACT, "dispute"))
+        self.assertTrue(record.contested)
+        self.assertFalse(storage.load_latest().persona.facts)
+        later.deliberation_enabled = True
+        later._document_voice = Mock(return_value=dict(inference=""))
+        later.chat("Assess the Cedarglass report.")
+        self.assertIn("User disputes", later._document_voice.call_args.args[0][-1]["content"])
+
+    def test_support_tracks_distinct_active_sources_and_residual_uncertainty(self):
+        self.s._document_choice = Mock(return_value="[1]")
+        for name in ("one.txt", "one.txt", "two.md"):
+            self.s._review_document_memory(document_memory.Source(name, FACT), None)
+            records = self.s.mcm.current_state().beliefs
+            if name == "one.txt":
+                self.assertNotIn("Other files", records.render())
+        self.assertEqual(len(records.beliefs), 2)
+        new = self.start()
+        self.assertIn("Independence unknown", new._messages[0]["content"])
+        self.assertIn("Remains uncertain", new._messages[0]["content"])
+        new.mcm.quarantine_source("document:" + session._doc_hash("two.md"))
+        new.chat("What did Cedarglass report?")
+        prompt = new.llm.chat.call_args.kwargs["messages"][0]["content"]
+        self.assertNotIn("Other files", prompt)
+        self.assertEqual(prompt.count(FACT), 1)
+        self.assertNotIn("Other files", self.start()._messages[0]["content"])
+
+    def test_conflicting_sources_survive_without_selecting_a_winner(self):
+        self.s._document_choice = Mock(return_value="[1]")
+        for name, text in (("one.md", FACT), ("two.txt", FACT.replace("recorded", "did not record"))):
+            self.s._review_document_memory(document_memory.Source(name, text), None)
+        pool = storage.load_latest().beliefs
+        self.assertEqual(len(pool.beliefs), 2)
+        self.assertTrue(all(b.contested for b in pool.beliefs))
+        self.assertEqual(pool.render().count("Related claims differ"), 2)
+        pool.quarantine_source(pool.beliefs[-1].source)
+        self.assertNotIn("Related claims differ", pool.render())
+        pool.add_or_reinforce(FACT.replace("731", "315"), "", 0.6, True, "other",
+                              source="document:alt", kind="insight")
+        self.assertEqual(pool.render().count("Related claims differ"), 2)
+
+    def test_followup_about_recent_document_uses_structured_model_verdict(self):
+        self.s._document_choice = Mock(return_value="[1]")
+        self.s.chat("Read this.", document=session.document_review.Document("transits.log", FACT))
+        self.s.deliberation_enabled = True
+        insight = "Observations may include repeated sightings."
+        replies = [
+            {"message": {"content": json.dumps(verdict)}} for verdict in (
+                dict(inference="The count might represent distinct objects."),
+                dict(objection="One object may appear more than once."),
+                dict(belief=insight, reopen="The data from 2011 might settle the issue."))]
+        # The final chat reply is independent of the internal verdicts.
+        self.s.llm.chat.side_effect = replies + [{"message": {"content": "A reply."}}]
+        self.assertEqual(self.s.chat("What do you think about that?"), "A reply.")
+        calls = self.s.llm.chat.call_args_list
+        self.assertIn(FACT, calls[-4].kwargs["messages"][-1]["content"])
+        self.assertIn(insight, calls[-1].kwargs["messages"][-1]["content"])
+        self.assertNotIn("2011", calls[-1].kwargs["messages"][-1]["content"])
+
     def test_selection_across_batches_and_empty_result(self):
         pages = [f"Annual technical entry number {i} about background data." for i in range(300)]
         pages.append(FACT)

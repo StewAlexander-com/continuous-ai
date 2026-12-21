@@ -44,7 +44,8 @@ def describe(state):
                   at=f.provenance["current"]["at"],id=f.id,
                   provenance=lineage.inspect(f,"fact",state.profile_id,"active"))
              for f in state.persona.facts]
-    beliefs = [dict(text=b.text, why=format_belief_inspection(b), id=b.id,
+    beliefs = [dict(text=b.text, why=(state.beliefs.document_status(b) + "\n\n"
+                                      + format_belief_inspection(b)).strip(), id=b.id,
                     provenance=lineage.inspect(b,"belief",state.profile_id,"active"))
                for b in state.beliefs.beliefs]
     data = dict(facts=facts, beliefs=beliefs)
