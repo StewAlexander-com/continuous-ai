@@ -1,4 +1,4 @@
-"""Private single-profile browser console. No external assets or remote listener."""
+"""Private browser console with an optional, separately authorized iPhone listener."""
 import base64
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -83,6 +83,7 @@ class App:
         self.cfg = dict(cfg, critic_backend="local")
         self.session = None
         self.guard = threading.Lock()
+        self.quit_requested = threading.Event()
         self.prefs = voice.default_prefs()
         self.utterance = None
         self.has_document = False
@@ -320,8 +321,10 @@ class _LoopbackServer(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
-def make_server(app):
-    key = secrets.token_urlsafe(32)
+def make_server(app, *, phone=None):
+    # The phone is authenticated before HTTP by its paired Tailscale node
+    # and interface. The custom request header and exact origin prevent CSRF.
+    key = "paired-iphone" if phone else secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass
@@ -348,7 +351,10 @@ def make_server(app):
             if self.headers.get("Host")!=host or self.path not in files:
                 return self.reply(404,{})
             name,kind = files[self.path]
-            self.reply(200,(bootstrap.ROOT/name).read_bytes(),kind)
+            raw = (bootstrap.ROOT/name).read_bytes()
+            if phone and self.path == "/":
+                raw = raw.replace(b'<html lang="en">', b'<html lang="en" data-phone>')
+            self.reply(200,raw,kind)
 
         def upload_document(self, n):
             # A bounded JSON line and raw bytes. Only the validated suffix
@@ -371,6 +377,9 @@ def make_server(app):
                 raise ValueError("Unsupported file. Choose a listed document, text, mail or image format.")
             if not app.guard.acquire(blocking=False):
                 return self.reply(409,{"error":"Aida is busy. Wait for the current task."})
+            if app.quit_requested.is_set():
+                app.guard.release()
+                return self.reply(503, {"error":"Aida is quitting."})
             tmp = None
             try:
                 tmp = tempfile.TemporaryDirectory()
@@ -398,6 +407,12 @@ def make_server(app):
                     or self.headers.get("Host")!=host
                     or not hmac.compare_digest(self.headers.get("X-Aida","").encode(),key.encode())):
                 return self.reply(403,{})
+            if app.quit_requested.is_set():
+                return self.reply(503, {"error":"Aida is quitting."})
+            if phone and (self.headers.get("Transfer-Encoding")
+                          or any(len(self.headers.get_all(h, [])) != 1
+                                 for h in ("Host", "Origin", "Content-Length", "X-Aida"))):
+                return self.reply(403,{})
             try:
                 n = int(self.headers.get("Content-Length","0"))
                 if self.path == "/document":
@@ -406,6 +421,17 @@ def make_server(app):
                     return self.reply(413,{"error":"Request too large. Use Attach file for documents."})
                 body=json.loads(self.rfile.read(n))
                 action = body.get("action")
+                if phone:
+                    from aida_phone import ACTIONS
+                    if not isinstance(action,str) or action not in ACTIONS or "file" in body:
+                        return self.reply(403,{})
+                    if action == "doctor":
+                        return self.reply(200, {"data":dict(
+                            chat=app.cfg["model_name"], backend=app.cfg["inference_backend"],
+                            document_limit=app.document_limit, document_formats=_FORMATS,
+                            review_id=app.review_job.id if app.review_job else None,
+                            document_review_enabled=app.cfg.get("document_osmosis_enabled", True),
+                            active_session=app.session is not None)})
                 if action in ("review-status", "review-stop"):
                     job = app.review_job
                     if not job or body.get("id") != job.id:
@@ -419,6 +445,21 @@ def make_server(app):
                 if not app.guard.acquire(blocking=False):
                     return self.reply(409,{"error":"Aida is busy. Wait for the current task."})
                 try:
+                    if app.quit_requested.is_set():
+                        return self.reply(503, {"error":"Aida is quitting."})
+                    if phone and action == "finish":
+                        if app.download and not app.download.state["done"]:
+                            return self.reply(409, {"error":"Wait for the model download on your Mac to finish."})
+                        # Save exactly once before confirming. A lost phone connection
+                        # after saving must not leave the Dock app holding the Mac awake.
+                        app.finish()
+                        try:
+                            self.reply(200, {"data":{"quitting":True}})
+                        except OSError:
+                            pass
+                        finally:
+                            app.quit_requested.set()
+                        return
                     result=app.call(body)
                 finally:
                     app.guard.release()
@@ -427,6 +468,18 @@ def make_server(app):
                 self.reply(400,{"error":str(e)[:250]})
             except Exception as e:
                 self.reply(500,{"error":"Operation did not finish ("+type(e).__name__+"). Check System or start Ollama."})
+    if phone:
+        class PhoneServer(_LoopbackServer):
+            def server_bind(self):
+                phone.bind(self.socket)
+                super().server_bind()
+
+            def verify_request(self, request, client_address):
+                return phone.allow(request, client_address)
+
+        server = PhoneServer(phone.address, Handler)
+        host = f"{server.server_name}:{server.server_port}"
+        return server, "http://" + host + "/"
     server=_LoopbackServer(("127.0.0.1",0),Handler)
     host="127.0.0.1:"+str(server.server_port)
     return server,"http://"+host+"/#"+key
@@ -498,21 +551,30 @@ def serve(cfg):
     try:
         app=App(cfg)
         server,url=make_server(app)
-        server.service_actions = lambda: handle_requests(folder, url)
+        from aida_phone import start as start_phone
+        phone_stop = start_phone(app, folder, make_server)
+        server.timeout = .25
         try:
             print("Aida is running locally. Keep this window open. Ctrl+C stops it.")
             print("Closed the tab? Launch Aida again to reopen it.")
             print("Private address for this session only:",url,flush=True)
             if not os.environ.get("AIDA_NO_BROWSER") and not open_tab(url):
                 print("Could not open a browser. Copy the private address above into your browser.",flush=True)
-            server.serve_forever(poll_interval=.25)
+            # Normal return tells the watchdog and the Dock launcher this
+            # was an intentional quit. Neither listener owns the sleep hold.
+            while not app.quit_requested.is_set():
+                server.handle_request()
+                if not app.quit_requested.is_set():
+                    handle_requests(folder, url)
         except KeyboardInterrupt:
             pass
         finally:
+            phone_stop.set()
             server.server_close()
             if app.review_job:
                 app.review_job.status(cancel=True)
             with app.guard:
-                app.finish()
+                if not app.quit_requested.is_set():
+                    app.finish()
     finally:
         lock.release()

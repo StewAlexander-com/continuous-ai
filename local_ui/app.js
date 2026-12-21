@@ -2,10 +2,17 @@
 const $=id=>document.getElementById(id);
 // Keep the launch capability out of copied URLs and persistent localStorage.
 // A reload loses JS globals, but keeps this tab's origin-specific sessionStorage.
+const phone=document.documentElement.hasAttribute("data-phone");
 const sessionKey="aida.launch";
 let token=location.hash.slice(1);
 let tabStorage=true;
-try{
+if(phone){
+  token="paired-iphone"; // CSRF marker only. Tailscale authenticates the phone.
+  document.title="Aida";
+  document.querySelector("header small").textContent="Private · Tailscale";
+  $("continuing").textContent="Your conversation is still active. Earlier messages aren’t shown here.";
+  document.querySelector("#chat > .hint:last-child").textContent="End session quits Aida on your Mac and lets it sleep.";
+}else try{
   if(token)sessionStorage.setItem(sessionKey,token);
   else token=sessionStorage.getItem(sessionKey)||"";
 }catch{tabStorage=false}
@@ -17,6 +24,7 @@ window.addEventListener("load",()=>setTimeout(()=>{
     history.replaceState(history.state,"","/");
 },1000),{once:true});
 let connected=false, documentLimit=0, documentReview=false;
+let phoneStopped=false;
 let state, pending=false, previewed;
 let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;
 function voiceStatus(msg){
@@ -107,7 +115,7 @@ function connection(ready,message=""){
 function disconnected(){
   token="";
   try{sessionStorage.removeItem(sessionKey)}catch{}
-  const msg="This tab is not connected. Copy your draft, then run Aida.command (Mac), Aida.cmd (Windows) or bash run.sh (Linux) again.";
+  const msg=phone?"Reconnect Tailscale and reopen Aida from your Home Screen.":"This tab is not connected. Copy your draft, then run Aida.command (Mac), Aida.cmd (Windows) or bash run.sh (Linux) again.";
   connection(false,msg);
   return new Error(msg);
 }
@@ -590,7 +598,7 @@ $("document").onchange=()=>{
   $("clear").hidden=!name;
 };
 $("clear").onclick=()=>{$("document").value="";$("document").onchange()};
-$("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
+$("question").onkeydown=e=>{if(!phone&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
 const reviewKey="aida.lastReview";
 function beginThinking(review,labelText="Aida is thinking…"){
   const status=$("thoughtStatus");
@@ -667,7 +675,7 @@ async function watchReview(job,panel){
 }
 function present(answer,reply){
   reply.textContent=typeof answer==="string"?answer:answer.text;
-  if(answer.recall)sourcePanel(reply,answer.recall);
+  if(answer.recall&&!phone)sourcePanel(reply,answer.recall);
   if(typeof answer!=="string")showVoice(answer);
 }
 async function resumeReview(id){
@@ -712,12 +720,29 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
 })};
 $("finish").onclick=()=>task(async()=>{
   stopAudio(true);
-  beginThinking(false,"Finishing the session…");
+  beginThinking(false,phone?"Saving the session and quitting Aida…":"Finishing the session…");
+  $("finish").disabled=true;
+  const started=Date.now();
+  const timer=phone?setInterval(()=>{
+    const elapsed=Math.floor((Date.now()-started)/1000);
+    $("thoughtStatus").firstChild.textContent="Saving the session and quitting Aida… "+elapsed+"s";
+  },1000):null;
   try{
-    render(await api("finish"));
+    const finished=await api("finish");
+    if(!phone)render(finished);
     resetChat();
-    notice("Session ended. Check Memory for saved changes.");
-  }finally{endThinking()}
+    if(phone&&finished?.quitting){
+      phoneStopped=true;
+      muteQueued=false;
+      connection(false,"Session saved. Aida is quitting. Reopen Aida from the Mac Dock or log in again to reconnect.");
+      $("chat").hidden=true;
+      $("reconnect").hidden=false;
+    }else notice(phone?"Session ended.":"Session ended. Check Memory for saved changes.");
+  }finally{
+    clearInterval(timer);
+    endThinking();
+    $("finish").disabled=!connected;
+  }
 });
 $("newfact").onsubmit=e=>{e.preventDefault();task(async()=>{render(await api("add",{text:$("fact").value,revision:state.revision}));$("fact").value="";resetChat();notice("Saved to local memory.")})};
 $("refresh").onclick=()=>task(async()=>system(await api("doctor")));
@@ -762,7 +787,8 @@ async function connect(){
       $("document").title=help;
       $("document").parentElement?.setAttribute("title",help);
     }
-    system(status);
+    if(phone)$("model").textContent=status.chat;
+    else system(status);
     $("continuing").hidden=!status.active_session;
     try{
       showVoice(await api("voice",{command:"status"}));
@@ -772,15 +798,26 @@ async function connect(){
       if(error.message!=="Unknown operation")throw error;
       $("voice").hidden=true;
     }
+    if(phoneStopped){
+      phoneStopped=false;
+      $("chat").hidden=false;
+    }
     connection(true);
     if(status.review_id)await task(()=>resumeReview(status.review_id));
     if(status.shadow_review&&!pending)$("reviewTab").click();
   }catch(error){
     if(token){
-      connection(false,"Aida is unavailable. Check the local launcher, then retry. "+error.message);
+      connection(false,phone?"Check that Tailscale is connected and your Mac is awake with Aida open. Then retry.":"Aida is unavailable. Check the local launcher, then retry. "+error.message);
       $("reconnect").hidden=false;
     }
   }
 }
 $("reconnect").onclick=connect;
+if(phone){
+  // iOS may resume a suspended Home Screen app instead of loading it again.
+  // Probe only on return. Never replay an earlier chat or quit request.
+  document.addEventListener("visibilitychange",()=>{
+    if(!document.hidden && phoneStopped && !pending && !$("reconnect").hidden)connect();
+  });
+}
 connect();
