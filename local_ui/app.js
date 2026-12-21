@@ -188,6 +188,29 @@ $("saveInventory").onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify(auditRows,null,2)],{type:"application/json"}));
   const a=node("a","");a.href=url;a.download="aida-memory-metadata.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 };
+function sourceCheck(check){
+  const panel=node("div","","sourceCheck");
+  panel.append(node("strong",check.label));
+  if(check.location)panel.append(node("small",check.location));
+  panel.append(node("small",check.summary));
+  if(!check.interval){
+    if(check.location && check.label!=="Unknown source")
+      panel.append(node("small","No agreement estimate yet. Send “I confirm” or “I dispute” followed by the exact passage in chat."));
+    return panel;
+  }
+  const [lo,hi]=check.interval;
+  panel.append(node("p",`You confirmed ${check.confirmed} of ${check.reviewed} reviewed claims · ${lo}–${hi}% agreement range`));
+  const bar=document.createElementNS("http://www.w3.org/2000/svg","svg");
+  bar.setAttribute("viewBox","0 0 100 4");
+  bar.setAttribute("aria-hidden","true");
+  const band=document.createElementNS(bar.namespaceURI,"rect");
+  band.setAttribute("x",lo);
+  band.setAttribute("width",hi-lo);
+  band.setAttribute("height",4);
+  bar.append(band);
+  panel.append(bar,node("small","Illustrative 95% Wilson range for your agreement with this document. You choose which claims to review, so this cannot establish accuracy."));
+  return panel;
+}
 function render(data){
   state=data;
   auditRows=null;$("inventoryText").textContent="";$("inventoryText").hidden=true;
@@ -209,6 +232,7 @@ function render(data){
           render(await api("forget",{record_id:f.provenance?.record_id,index:i,revision:data.revision}));resetChat();notice("Removed from active facts.");
         }));
       }else{
+        if(f.source_check)card.append(sourceCheck(f.source_check));
         const d=node("details","");d.append(node("summary","Why Aida holds this"),node("pre",f.why));card.append(d);
       }
       if(f.provenance)card.append(sourceIdentity(f));

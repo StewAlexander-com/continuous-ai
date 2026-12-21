@@ -208,7 +208,8 @@ def extract_docx(path: Path, *, opts: DocxOptions | None = None, progress=None, 
 
     if sources is not None:
         from document_memory import Source
-        sources.append(Source(name, blocks=tuple(evidence)))
+        sources.append(Source(name, blocks=tuple(evidence), author=author,
+                              partial=para_trunc or table_trunc))
     return True, name, "\n".join(header_lines) + "\n\n" + body
 
 

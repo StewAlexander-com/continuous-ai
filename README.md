@@ -116,6 +116,14 @@ To record your own view, send **I confirm** or **I dispute** followed by the exa
 
 The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off passage selection. Ordinary chat history and session summaries still apply. Remove credentials and private data before sharing files. Use `:forget-doc filename.ext` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
 
+### Considering the source
+
+Each review includes a local source check. Aida looks for a byline or publisher, methods, references and draft or withdrawal notices near the start and end of the extracted text. She also flags incomplete extraction and PDF OCR. These checks can miss details. Aida can use the available clues to question a source’s expertise, incentives or sampling method. A claimed identity or an official-looking layout cannot authenticate a publisher.
+
+**Memory → Model conclusions** shows the source check alongside each saved excerpt. When you confirm or dispute a passage, the display updates an illustrative 95% Wilson range for your agreement with that document. With one confirmation in two reviews the range is 9–91%, which shows how little two observations establish. Aida counts each distinct active claim once per matching text extraction, even across renamed copies. Changing the extracted text starts a separate history. Archived and withdrawn records drop out.
+
+The range describes feedback under an independent sampling assumption. Reviews are self-selected and may be related, so the range cannot establish how likely a claim is to be true. Without feedback Aida leaves the range blank. Source checks and feedback stay local and are omitted from memory exports. Earlier memories without a source profile show an unknown source.
+
 ## What stays on your computer<a name="configuration"></a>
 
 Open **Source & identity** on a memory to compare its original source with its latest correction.

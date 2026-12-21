@@ -28,6 +28,8 @@ class PdfDocument:
     name: str
     total: int
     pages: tuple[str, ...]
+    author: str = ""
+    ocr: bool = False
 
     def coverage(self):
         missing = self.pages.count("")
@@ -215,7 +217,7 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
 
         body = "\n".join(header_lines) + "\n\n" + "\n\n".join(sections)
         if pdfs is not None:
-            pdfs.append(PdfDocument(name, total_pages, tuple(pages)))
+            pdfs.append(PdfDocument(name, total_pages, tuple(pages), author=author, ocr=bool(ocr_pages)))
         return True, name, body
     finally:
         doc.close()

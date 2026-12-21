@@ -134,3 +134,8 @@ main{padding:16px}
 .reading progress::-webkit-progress-value{background:#67d3ff;border-radius:8px}
 .reading progress::-moz-progress-bar{background:#67d3ff;border-radius:8px}
 .reading progress:indeterminate{opacity:.7}
+.sourceCheck{overflow-wrap:anywhere;margin:12px 0;padding:10px 14px;border-left:3px solid var(--mint);background:var(--bg);border-radius:4px}
+.sourceCheck strong{color:var(--mint);font-size:15px}
+.sourceCheck small{margin-top:4px;line-height:1.45}
+.card .sourceCheck p{margin-top:10px;font-size:15px}
+.sourceCheck svg{display:block;width:min(100%,280px);margin:7px 0;background:var(--line);fill:var(--mint);border-radius:6px}

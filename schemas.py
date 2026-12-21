@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import uuid
 import provenance as lineage
+import source_quality
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Literal
@@ -303,6 +304,7 @@ class DeliberatedBelief:
 
     # Local user stance on a specific document claim. Not a model confidence score.
     document_feedback: str = ""
+    source_profile: dict = field(default_factory=dict)
 
     def __post_init__(self):
         if not self.provenance:
@@ -323,6 +325,8 @@ class DeliberatedBelief:
         existing ones. Unknown keys ignored. Safe on old records."""
         if not envelope:
             return
+        if self.source.startswith("document:") and envelope.get("source_profile"):
+            self.source_profile = dict(envelope["source_profile"])
         basis = str(envelope.get("basis") or "").strip()
         if basis and not (self.basis or "").strip():
             self.basis = basis[:240]
@@ -483,6 +487,8 @@ class BeliefMemory:
             return ""
         key = self.claim_key(record.text)
         mentions = set()
+        edition = record.source_profile.get("edition")
+        copy = False
         conflict = self.conflict_index(record.text) >= 0
         for peer in self.beliefs:
             if peer.id == record.id or peer.kind != "insight" or not peer.source.startswith("document:"):
@@ -490,7 +496,11 @@ class BeliefMemory:
             other = self.claim_key(peer.text)
             if key == other:
                 if peer.source != record.source:
-                    mentions.add(peer.source)
+                    peer_edition = peer.source_profile.get("edition")
+                    if edition and edition == peer_edition:
+                        copy = True
+                    else:
+                        mentions.add(peer_edition or peer.source)
             elif re.sub(r"\d+", "#", key) == re.sub(r"\d+", "#", other):
                 # Could just be a different reporting period. Never infer which is right.
                 conflict = True
@@ -503,11 +513,12 @@ class BeliefMemory:
             signals.append("Related claims differ. Check scope and evidence before relying on this.")
         if mentions:
             signals.append("Other files with matching wording — %d. Independence unknown." % len(mentions))
-        if not signals:
-            return "Unverified. Treat as a claim that could be wrong."
-        return " ".join(signals) + " Remains uncertain."
+        if copy:
+            signals.append("Matching extraction in another file. Treat as one source. Independence unknown.")
+        status = " ".join(signals) + " Remains uncertain." if signals else "Unverified claim."
+        return status + " " + source_quality.guidance(record.source_profile, self)
 
-    def _equivalent_index(self, text: str, source=None):
+    def _equivalent_index(self, text: str, source=None, edition=None):
         """Index of an existing belief lexically equivalent to `text`, or None.
         Deterministic; no model involvement."""
         q = self._toks(text)
@@ -516,6 +527,12 @@ class BeliefMemory:
             if source is not None and source != b.source and (
                     source.startswith("document:") or b.source.startswith("document:")):
                 continue
+            if edition:
+                if b.source_profile.get("edition") == edition and self.claim_key(text) == self.claim_key(b.text):
+                    return i
+                continue
+            if source and b.source_profile:
+                continue  # A generated belief cannot replace an extracted passage.
             if PersonaMemory._norm(text) == PersonaMemory._norm(b.text):
                 return i
             if not q or not self._compatible_wording(text, b.text):
@@ -564,7 +581,8 @@ class BeliefMemory:
             nb.apply_envelope(envelope)
             self.beliefs.append(nb)
             return "conflict"
-        idx = self._equivalent_index(text,source)
+        edition = (envelope or {}).get("source_profile", {}).get("edition")
+        idx = self._equivalent_index(text, source, edition)
         if idx is not None:
             b = self.beliefs[idx]
             b.reinforce_count += 1
@@ -579,7 +597,7 @@ class BeliefMemory:
                 b.agreement, b.contested = agreement, contested
             b.apply_envelope(envelope)
             return "reinforced"
-        if self.revive_if_present(text, source_thread_id, source):
+        if self.revive_if_present(text, source_thread_id, source, edition):
             return "revived"
         nb = DeliberatedBelief(
             text=text, dissent=dissent, agreement=agreement, contested=contested,
@@ -631,7 +649,7 @@ class BeliefMemory:
         return any(b.archived_reason.startswith("source_quarantined:") and b.source == source
                    for b in self.archived)
 
-    def revive_if_present(self, text: str, source_thread_id: str, source="unknown") -> bool:
+    def revive_if_present(self, text: str, source_thread_id: str, source="unknown", edition=None) -> bool:
         """If `text` matches an ARCHIVED belief, bring it back to active with a
         reinforcement bump. Returns True if a revival happened. This is what makes
         pruning safe: re-earning a quarantined belief restores it."""
@@ -647,6 +665,8 @@ class BeliefMemory:
             if b.archived_reason.startswith("source_quarantined:"):
                 continue
             if source != b.source and (source.startswith("document:") or b.source.startswith("document:")):
+                continue
+            if b.source_profile.get("edition") != edition:
                 continue
             if PersonaMemory._norm(b.text) == key:
                 b.archived = False

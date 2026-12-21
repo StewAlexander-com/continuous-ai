@@ -10,6 +10,7 @@ from filelock import FileLock
 from schemas import ContextState, PersonaFact, PersonaMemory, to_json
 import storage
 import provenance as lineage
+import source_quality
 
 ROOT = Path(__file__).resolve().parent
 PROFILES = ROOT / ".aida-profiles"
@@ -48,6 +49,10 @@ def describe(state):
                                       + format_belief_inspection(b)).strip(), id=b.id,
                     provenance=lineage.inspect(b,"belief",state.profile_id,"active"))
                for b in state.beliefs.beliefs]
+    for row, belief in zip(beliefs, state.beliefs.beliefs):
+        if belief.source.startswith("document:"):
+            row["source_check"] = dict(source_quality.report(belief.source_profile, state.beliefs),
+                                       location=belief.basis if belief.kind == "insight" else "")
     data = dict(facts=facts, beliefs=beliefs)
     # Bind selections to the full transferable state, not just visible strings.
     selection = [to_json(x) for x in (*state.persona.facts,*state.beliefs.beliefs)]
