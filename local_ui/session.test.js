@@ -36,7 +36,7 @@ async function page(store,hash="",mode="ok"){
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
     const data=action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
-      action==="doctor"?{models:[],document_limit:7*2**20,chat:"local",review:"local",active_session:mode==="active"}:
+      action==="doctor"?{models:[],document_limit:7*2**20,document_review_enabled:true,chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
   }};
@@ -131,4 +131,17 @@ test("a CSV review shows real progress and polls without uploading again",async(
   await turn();
   assert.deepEqual(p.calls.map(([action])=>action),["doctor","voice","document","review-status"]);
   assert.equal(p.get("question").value,"");
+});
+
+
+test("every supported attachment discloses automatic memory review",async()=>{
+  const p=await page(new Map(),"#fixture");
+  for(const extension of ["pdf","docx","txt","csv","md","json","py","log"]){
+    p.get("document").files=[{name:"notes."+extension}];
+    p.get("document").onchange();
+    assert.match(p.get("filename").textContent,/may remember selected passages/);
+  }
+  p.get("document").files=[];
+  p.get("document").onchange();
+  assert.equal(p.get("filename").textContent,"");
 });

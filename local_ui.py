@@ -41,7 +41,7 @@ class ReviewJob:
         with self.lock:
             if self.cancelled:
                 raise document_review.Cancelled
-            if stage in ("Saving PDF memories", "Preparing reply"):
+            if stage in ("Saving document memories", "Preparing reply"):
                 self.committing = True
             self.position = dict(stage=stage, completed=completed, total=total, unit=unit)
 
@@ -143,15 +143,15 @@ class App:
     def state(self):
         return mem.describe(mem.load())
 
-    def load_document(self, path, name, pdfs, progress):
+    def load_document(self, path, name, sources, progress):
         ok, label, content = filereader.load_file(
             str(path), self.cfg.get("max_attach_mb"), pdf_options=self.cfg,
-            pdfs=pdfs, progress=progress)
+            sources=sources, progress=progress)
         if not ok:
             raise ValueError(label)
-        if pdfs:
-            pdfs[0] = replace(pdfs[0], name=name)
-        if pdfs or name.lower().endswith(".docx"):
+        if sources:
+            sources[0] = replace(sources[0], name=name)
+        if name.lower().endswith((".pdf", ".docx")):
             content = content.replace("File: " + label, "File: " + name, 1)
         return document_review.Document(name, content)
 
@@ -183,7 +183,7 @@ class App:
         if action == "doctor":
             return dict(bootstrap.diagnostics(self.cfg), document_limit=self.document_limit,
                         review_id=self.review_job.id if self.review_job else None,
-                        pdf_review=self.cfg.get("document_osmosis_enabled", True),
+                        document_review_enabled=self.cfg.get("document_osmosis_enabled", True),
                         active_session=self.session is not None,
                         selection_preview=os.getenv("AIDA_SELECTION_PREVIEW") == "1",
                         shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
@@ -244,7 +244,7 @@ class App:
                     return self.voice_command("quiet")
                 if low == ":voice" or low.startswith(":voice "):
                     return self.voice_command(low[6:].strip() or "status")
-            pdfs = []
+            sources = []
             if attached:
                 name = sanitize_input(Path(body["filename"]).name)[0]
                 name = name.replace("\n", " ").replace("]", "_").replace("[", "_")
@@ -252,7 +252,7 @@ class App:
                 if suffix not in _FORMATS:
                     raise ValueError("Choose a supported text, PDF or DOCX file.")
                 if document_path is not None:
-                    document = self.load_document(document_path, name, pdfs, progress)
+                    document = self.load_document(document_path, name, sources, progress)
                 else:
                     raw = base64.b64decode(body["file"], validate=True)
                     if not 0 < len(raw) <= self.document_limit:
@@ -260,7 +260,7 @@ class App:
                     with tempfile.TemporaryDirectory() as tmp:
                         path = Path(tmp)/("selection"+suffix)
                         path.write_bytes(raw)
-                        document = self.load_document(path, name, pdfs, progress)
+                        document = self.load_document(path, name, sources, progress)
             if not self.session:
                 names = bootstrap.installed(self.cfg)
                 for role in ("model_name","base_model"):
@@ -269,7 +269,7 @@ class App:
                 session, _, _ = build_chat_session(self.cfg)
                 session.start()
                 self.session = session
-            answer = (self.session.chat(text, document=document, pdfs=pdfs, progress=progress)
+            answer = (self.session.chat(text, document=document, sources=sources, progress=progress)
                       if attached else self.session.chat(text))
             self.has_document |= attached
             if not body.get("voiceUI"):

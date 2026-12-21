@@ -60,7 +60,7 @@ def _looks_like_docx_zip(path: Path) -> bool:
         return False
 
 
-def _paragraph_lines(doc, *, cap: int, progress=None) -> tuple[list[str], int, bool]:
+def _paragraph_lines(doc, *, cap: int, progress=None, evidence=None) -> tuple[list[str], int, bool]:
     """Collect non-empty paragraph texts up to ``cap``. Returns (lines, total, truncated)."""
     lines: list[str] = []
     total = 0
@@ -84,12 +84,14 @@ def _paragraph_lines(doc, *, cap: int, progress=None) -> tuple[list[str], int, b
         except Exception:
             style = ""
         lines.append(f"{style}{text}")
+        if evidence is not None:
+            evidence.append((f"paragraph {index+1}", text))
     if progress and paragraphs:
         progress("Reading Word paragraphs", len(paragraphs), len(paragraphs), "paragraphs")
     return lines, total, truncated
 
 
-def _table_blocks(doc, *, cap: int, progress=None) -> tuple[list[str], int, bool]:
+def _table_blocks(doc, *, cap: int, progress=None, evidence=None) -> tuple[list[str], int, bool]:
     """Format tables as TSV-like blocks. Returns (blocks, total, truncated)."""
     blocks: list[str] = []
     total = 0
@@ -103,7 +105,7 @@ def _table_blocks(doc, *, cap: int, progress=None) -> tuple[list[str], int, bool
             truncated = True
             continue
         rows: list[str] = []
-        for row in table.rows:
+        for row_no, row in enumerate(table.rows, 1):
             cells = []
             for cell in row.cells:
                 cell_text = " ".join(
@@ -113,6 +115,8 @@ def _table_blocks(doc, *, cap: int, progress=None) -> tuple[list[str], int, bool
             # Skip fully empty rows.
             if any(cells):
                 rows.append("\t".join(cells))
+                if evidence is not None:
+                    evidence.append((f"table {total}, row {row_no}", " | ".join(cells)))
         if not rows:
             continue
         blocks.append(
@@ -124,7 +128,7 @@ def _table_blocks(doc, *, cap: int, progress=None) -> tuple[list[str], int, bool
     return blocks, total, truncated
 
 
-def extract_docx(path: Path, *, opts: DocxOptions | None = None, progress=None) -> tuple[bool, str, str]:
+def extract_docx(path: Path, *, opts: DocxOptions | None = None, progress=None, sources=None) -> tuple[bool, str, str]:
     """Extract text from a user-named .docx. Returns (ok, name_or_err, text)."""
     options = opts or DocxOptions()
     name = path.name
@@ -151,10 +155,11 @@ def extract_docx(path: Path, *, opts: DocxOptions | None = None, progress=None) 
                            "encrypted Word files. Decrypt it or export to PDF/text."), ""
         return False, f"Cannot open {name} as a .docx: {e}", ""
 
+    evidence = [] if sources is not None else None
     para_cap = options.max_paragraphs
     table_cap = options.max_tables
-    para_lines, para_total, para_trunc = _paragraph_lines(doc, cap=para_cap, progress=progress)
-    table_blocks, table_total, table_trunc = _table_blocks(doc, cap=table_cap, progress=progress)
+    para_lines, para_total, para_trunc = _paragraph_lines(doc, cap=para_cap, progress=progress, evidence=evidence)
+    table_blocks, table_total, table_trunc = _table_blocks(doc, cap=table_cap, progress=progress, evidence=evidence)
 
     body_parts: list[str] = []
     if para_lines:
@@ -201,11 +206,14 @@ def extract_docx(path: Path, *, opts: DocxOptions | None = None, progress=None) 
             "docx_max_tables in config.yaml, or attach an excerpt.]"
         )
 
+    if sources is not None:
+        from document_memory import Source
+        sources.append(Source(name, blocks=tuple(evidence)))
     return True, name, "\n".join(header_lines) + "\n\n" + body
 
 
 def load_docx(path_str: str, max_mb: int | None = None,
-              opts: DocxOptions | None = None, progress=None) -> tuple[bool, str, str]:
+              opts: DocxOptions | None = None, progress=None, sources=None) -> tuple[bool, str, str]:
     """Validate + extract a user-named .docx. Size check mirrors load_file()."""
     _DEFAULT_MAX_MB = 50
     if not path_str or not path_str.strip():
@@ -223,7 +231,7 @@ def load_docx(path_str: str, max_mb: int | None = None,
     if size > limit:
         return False, (f"{p.name} is {size/1024/1024:.1f} MB -- over the {limit//1024//1024} MB "
                        "attach limit. Raise max_attach_mb in config.yaml, or attach an excerpt."), ""
-    return extract_docx(p, opts=opts, progress=progress)
+    return extract_docx(p, opts=opts, progress=progress, sources=sources)
 
 
 def legacy_doc_refusal(path_str: str) -> str:

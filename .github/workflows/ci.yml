@@ -55,8 +55,8 @@ jobs:
       - name: Full document review, progress and cancellation
         run: python test_document_review.py
 
-      - name: PDF uploads, passage selection and cross-session memory
-        run: python test_pdf_memory.py
+      - name: Document uploads, passage selection and cross-session memory
+        run: python test_document_memory.py
 
       - name: Verify evidence-backed recall without inference
         run: python test_recall.py

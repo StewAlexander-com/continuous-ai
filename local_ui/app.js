@@ -10,7 +10,7 @@ try{
   else token=sessionStorage.getItem(sessionKey)||"";
 }catch{tabStorage=false}
 if(location.hash)history.replaceState(null,"","/");
-let connected=false, documentLimit=0, pdfReview=false;
+let connected=false, documentLimit=0, documentReview=false;
 let state, pending=false, previewed;
 let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;
 function voiceStatus(msg){
@@ -464,7 +464,7 @@ function readMemoryPackage(file){
 $("example").onclick=()=>{$("question").value="Remember that I prefer short paragraphs."; $("question").focus()};
 $("document").onchange=()=>{
   const name=$("document").files[0]?.name||"";
-  const review=pdfReview&&name.toLowerCase().endsWith(".pdf");
+  const review=documentReview&&name;
   $("filename").textContent=name+(review?" · Aida may remember selected passages":"");
   $("clear").hidden=!name;
 };
@@ -514,6 +514,7 @@ async function watchReview(job,panel){
       meter.removeAttribute("value");
       percent.textContent="";
     }
+    if(!total&&completed)count=completed.toLocaleString()+" "+unit+" · ";
     detail.textContent=count+Math.floor(elapsed/60)+"m "+String(elapsed%60).padStart(2,"0")+"s elapsed";
     stop.hidden=!job.cancellable||job.stopping;
     await new Promise(resolve=>setTimeout(resolve,500));
@@ -603,7 +604,7 @@ async function connect(){
   try{
     const status=await api("doctor");
     documentLimit=status.document_limit||0;
-    pdfReview=!!status.pdf_review;
+    documentReview=!!status.document_review_enabled;
     if(documentLimit)$("document").title="Documents up to "+documentLimit/2**20+" MB";
     system(status);
     $("continuing").hidden=!status.active_session;

@@ -96,11 +96,19 @@ Long documents run as a background job. Aida reads every section of the extracte
 
 The answer uses condensed notes for long files, so individual details can be lost. Scanned PDFs may need OCR. Figures and embedded objects are outside the text review. PDF and Word extraction have no page, paragraph or table cutoff by default. Local configuration can still impose limits.
 
-### PDF memory
+### Document memory
 
-Aida separately selects short passages from the extracted pages for future conversations. She shows what she saved with page numbers and can select none. These appear as unverified document claims in **Memory**. As with other beliefs, ranking and archival affect recall.
+Aida can remember useful evidence from every supported document type. When you submit a document, the local review model selects passages or structured values from the original extraction. It can choose none. Aida shows what she saved and where it came from. Look in **Memory → Model conclusions** or ask about the topic in a later chat. Document claims are unverified. Ranking and archival affect recall.
 
-The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off PDF passage selection. Ordinary chat history and session summaries still apply. Use `:forget-doc filename.pdf` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
+| Source | Location shown with the saved item |
+| --- | --- |
+| PDF | Page |
+| Word (DOCX) | Paragraph or table and row |
+| CSV | Row, with column labels when detected |
+| JSON | Field path |
+| Text, Markdown, Python and logs | Line |
+
+The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off passage selection. Ordinary chat history and session summaries still apply. Remove credentials and private data before sharing files. Use `:forget-doc filename.ext` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
 
 ## What stays on your computer<a name="configuration"></a>
 

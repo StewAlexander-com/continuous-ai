@@ -906,9 +906,9 @@ def _dispatch_voice_after_reply(
 
 def _document_review_args(read_state):
     # Staging alone must not trigger model calls or memory writes.
-    pdfs = (read_state or {}).pop("pdfs", ())
+    sources = (read_state or {}).pop("sources", ())
     document = (read_state or {}).pop("document", None)
-    return {"document": document, "pdfs": pdfs} if document else {}
+    return {"document": document, "sources": sources} if document else {}
 
 
 def _stream_turn(session, turn_text: str, *,
@@ -1691,9 +1691,9 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
     path, path_notice = filereader.resolve_read_path(path)
     if path_notice:
         print("  " + ui.dim(f"[{path_notice}]"))
-    pdfs = []
+    sources = []
     ok, name_or_err, text = filereader.load_path(
-        path, max_mb=config.get("max_attach_mb"), pdf_options=config, pdfs=pdfs)
+        path, max_mb=config.get("max_attach_mb"), pdf_options=config, sources=sources)
     if not ok:
         opts = filereader.read_suggest_options_from_config(config)
         candidates: list[str] = []
@@ -1795,7 +1795,7 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
     block = filereader._wrap(name, text if len(text) <= 2000 else "")
     read_state.clear()
     read_state.update(name=name, text=text, kind="file", done=True, staged=[block],
-                      document=Document(name, text), pdfs=pdfs,
+                      document=Document(name, text), sources=sources,
                       source_path=str(Path(path).expanduser().resolve()))
     if question:
         print("  " + ui.dim(f"[reviewing {name} — all extracted text]"))

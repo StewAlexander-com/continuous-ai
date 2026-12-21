@@ -641,7 +641,7 @@ def _resolve_docx_options(attach_options: dict | None):
 
 
 def load_file(path_str: str, max_mb: int | None = None,
-              pdf_options: dict | None = None, pdfs: list | None = None,
+              pdf_options: dict | None = None, sources: list | None = None,
               progress=None) -> tuple[bool, str, str]:
     """Validate + decode a user-named file. Returns (ok, name_or_error, text).
 
@@ -673,10 +673,11 @@ def load_file(path_str: str, max_mb: int | None = None,
     suffix = p.suffix.lower()
     if suffix == ".pdf":
         from pdfreader import load_pdf
-        return load_pdf(path_str, max_mb, _resolve_pdf_options(pdf_options), pdfs=pdfs, progress=progress)
+        return load_pdf(path_str, max_mb, _resolve_pdf_options(pdf_options), pdfs=sources, progress=progress)
     if suffix == ".docx":
         from docxreader import load_docx
-        return load_docx(path_str, max_mb, _resolve_docx_options(pdf_options), progress=progress)
+        return load_docx(path_str, max_mb, _resolve_docx_options(pdf_options),
+                         progress=progress, sources=sources)
     if suffix == ".doc":
         from docxreader import legacy_doc_refusal
         return False, legacy_doc_refusal(str(p)), ""
@@ -695,6 +696,9 @@ def load_file(path_str: str, max_mb: int | None = None,
             text = raw.decode("latin-1")
         except Exception:
             return False, _unreadable_content_message(str(p)), ""
+    if sources is not None:
+        from document_memory import Source
+        sources.append(Source(p.name, text))
     return True, p.name, text
 
 
@@ -1095,7 +1099,7 @@ def expand_read_glob(path_str: str) -> list[Path]:
 
 def load_glob_files(path_str: str, paths: list[Path], *, max_mb: int | None = None,
                     max_matches: int | None = None,
-                    pdf_options: dict | None = None, pdfs: list | None = None) -> tuple[bool, str, str]:
+                    pdf_options: dict | None = None, sources: list | None = None) -> tuple[bool, str, str]:
     """Load multiple files matched by a user glob into one paged text bundle."""
     cap = max_matches or DEFAULT_MAX_GLOB_MATCHES
     truncated = len(paths) > cap
@@ -1104,7 +1108,7 @@ def load_glob_files(path_str: str, paths: list[Path], *, max_mb: int | None = No
     names: list[str] = []
     skipped: list[str] = []
     for p in selected:
-        ok, name_or_err, text = load_file(str(p), max_mb, pdf_options=pdf_options, pdfs=pdfs)
+        ok, name_or_err, text = load_file(str(p), max_mb, pdf_options=pdf_options, sources=sources)
         if not ok:
             skipped.append(f"{p.name}: {name_or_err}")
             continue
@@ -1131,7 +1135,7 @@ def load_glob_files(path_str: str, paths: list[Path], *, max_mb: int | None = No
 
 
 def load_path(path_str: str, max_mb: int | None = None,
-              pdf_options: dict | None = None, pdfs: list | None = None) -> tuple[bool, str, str]:
+              pdf_options: dict | None = None, sources: list | None = None) -> tuple[bool, str, str]:
     """Load a user-named local file or directory listing.
 
     Directories return a formatted listing (not recursive). Files delegate to
@@ -1148,15 +1152,15 @@ def load_path(path_str: str, max_mb: int | None = None,
     if p.exists():
         if p.is_dir():
             return list_directory(resolved)
-        return load_file(resolved, max_mb, pdf_options=pdf_options, pdfs=pdfs)
+        return load_file(resolved, max_mb, pdf_options=pdf_options, sources=sources)
     if _has_glob_metachars(resolved):
         matches = expand_read_glob(resolved)
         if not matches:
             return False, (f"No files match {resolved} -- check the pattern."
                            f"{_suggest(p)}"), ""
         if len(matches) == 1:
-            return load_file(str(matches[0]), max_mb, pdf_options=pdf_options, pdfs=pdfs)
-        return load_glob_files(resolved, matches, max_mb=max_mb, pdf_options=pdf_options, pdfs=pdfs)
+            return load_file(str(matches[0]), max_mb, pdf_options=pdf_options, sources=sources)
+        return load_glob_files(resolved, matches, max_mb=max_mb, pdf_options=pdf_options, sources=sources)
     return False, f"No file or directory at {p} -- check the path.{_suggest(p)}", ""
 
 

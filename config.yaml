@@ -181,7 +181,7 @@ reflection_max_deliberations: 1
 reflection_on_session_end: false
 
 # --- Document osmosis ---
-# Also enables local selection of page-sourced excerpts on PDF submission.
+# Also enables local selection of sourced passages from all attached documents.
 # Beliefs formed while a user-attached file (:read) is in the model window
 # carry 'document:<hash>' provenance: auditable back to the file, retractable
 # in ONE sweep (':forget-doc <file>' -> archived, revivable, never deleted),
