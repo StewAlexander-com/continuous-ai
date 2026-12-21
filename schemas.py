@@ -480,16 +480,36 @@ class BeliefMemory:
     def claim_key(text):
         return PersonaMemory._norm(" ".join(text.split())).rstrip(".")
 
-    def document_status(self, record):
-        """Recompute support from live records. Repetition and withdrawn sources don't count."""
+    def document_disputed(self, record):
+        """A disagreement about this claim takes priority over source reputation."""
         import re
+        if record.document_feedback == "dispute" or self.conflict_index(record.text) >= 0:
+            return True
+        key = self.claim_key(record.text)
+
+        def pattern(text):
+            # Keep explicit reporting years distinct without mistaking a
+            # four-digit count (e.g. 2010 departures) for a date.
+            return re.sub(r"\b(?:in|during|for|year) (?:19|20)\d{2}\b|\d+",
+                          lambda m: "#" if m[0].isdigit() else m[0], text)
+
+        for peer in self.beliefs:
+            if peer.id == record.id or peer.kind != "insight" or not peer.source.startswith("document:"):
+                continue
+            other = self.claim_key(peer.text)
+            if key != other and pattern(key) == pattern(other):
+                return True
+        return False
+
+    def document_status(self, record, *, for_model=True):
+        """Recompute support from live records. Repetition and withdrawn sources don't count."""
         if not record.source.startswith("document:"):
             return ""
         key = self.claim_key(record.text)
         mentions = set()
         edition = record.source_profile.get("edition")
         copy = False
-        conflict = self.conflict_index(record.text) >= 0
+        disputed = self.document_disputed(record)
         for peer in self.beliefs:
             if peer.id == record.id or peer.kind != "insight" or not peer.source.startswith("document:"):
                 continue
@@ -501,22 +521,22 @@ class BeliefMemory:
                         copy = True
                     else:
                         mentions.add(peer_edition or peer.source)
-            elif re.sub(r"\d+", "#", key) == re.sub(r"\d+", "#", other):
-                # Could just be a different reporting period. Never infer which is right.
-                conflict = True
         signals = []
         if record.document_feedback == "dispute":
             signals.append("User disputes this claim.")
         elif record.document_feedback == "confirm":
             signals.append("User confirms this claim.")
-        if conflict:
+        if disputed and record.document_feedback != "dispute":
             signals.append("Related claims differ. Check scope and evidence before relying on this.")
         if mentions:
             signals.append("Other files with matching wording — %d. Independence unknown." % len(mentions))
         if copy:
             signals.append("Matching extraction in another file. Treat as one source. Independence unknown.")
-        status = " ".join(signals) + " Remains uncertain." if signals else "Unverified claim."
-        return status + " " + source_quality.guidance(record.source_profile, self)
+        if copy and not record.source_profile.get("direct_support"):
+            signals.append("Remains uncertain.")
+        signals.append(source_quality.guidance(record.source_profile, self,
+                                               disputed=disputed, for_model=for_model))
+        return " ".join(signals)
 
     def _equivalent_index(self, text: str, source=None, edition=None):
         """Index of an existing belief lexically equivalent to `text`, or None.
@@ -993,10 +1013,12 @@ class BeliefMemory:
             tag = ("x%d" % b.reinforce_count) if b.reinforce_count > 1 else "new"
             line = "  - %s  [%s]" % (b.text, tag)
             if b.source.startswith("document:"):
-                line = f"  - Unverified document claim “{b.text}” — {self.document_status(b)}"
+                line = f"  - Document claim “{b.text}” — {self.document_status(b)}"
                 if note := b.document_note():
                     line += "\n      " + note
-            if b.contested and b.dissent:
+            boilerplate = b.source.startswith("document:") and b.dissent in (
+                source_quality.RESIDUAL, source_quality.DEFAULT_DISSENT)
+            if b.contested and b.dissent and not boilerplate:
                 line += "\n      (standing objection: %s)" % b.dissent
             lines.append(line)
         return "\n".join(lines)

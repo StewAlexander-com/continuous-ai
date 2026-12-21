@@ -3,6 +3,10 @@ import hashlib
 import math
 import re
 
+RESIDUAL = "Revisit if stronger evidence changes the conclusion."
+DEFAULT_DISSENT = ("This document may be mistaken, incomplete or outdated. "
+                   "Reassess when stronger evidence appears.")
+
 # Look for evidence a reader can follow up, without treating a named institution,
 # a citation or a well-formatted article as authentication.
 _BYLINE = re.compile(
@@ -27,7 +31,7 @@ def inspect(doc, clues=None):
         if len(head) < 8192:
             head += part[:8192-len(head)] + "\n"
         tail = (tail + part[-8192:] + "\n")[-8192:]
-    sample = head + "\n" + tail
+    sample = head if head == tail else head + "\n" + tail
     byline = _BYLINE.search(head)
     issuer = byline[1].strip() if byline else getattr(doc, "author", "").strip()
     # Transient leads for the model's data message. Never put raw metadata
@@ -70,7 +74,7 @@ def summary(profile):
     parts = ["Detected " + ", ".join(details) + "." if details else "Few source clues detected."]
     if risks:
         parts.append("Check the original for " + ", ".join(risks) + ".")
-    parts.append("Origin unverified.")
+        parts.append("Origin unverified.")
     return " ".join(parts)
 
 
@@ -84,7 +88,21 @@ def wilson(positive, total):
     return [round(100 * x / (total + z*z)) for x in (center - margin, center + margin)]
 
 
-def report(profile, pool):
+def support_candidates(profile, lines):
+    """Give the model actual evidence to assess, never a byline or heading alone."""
+    if not profile.get("attributed") or profile.get("warning"):
+        return []
+    if not any(s.startswith("Declared attribution") for s in lines):
+        return []
+    candidates = []
+    for line in lines:
+        heading = _METHOD.match(line) or _REFERENCE.match(line)
+        if heading and len(line[heading.end():].split()) >= 5:
+            candidates.append(line)
+    return candidates
+
+
+def report(profile, pool, *, disputed=False):
     """Count distinct active claims once, across identical copies of one extraction."""
     edition = profile.get("edition")
     votes = {}
@@ -102,9 +120,11 @@ def report(profile, pool):
     positive = answered.count({"confirm"})
     if not profile:
         rating = "Unknown source"
-    elif profile["warning"] or profile["partial"] or profile["ocr"] or positive < count:
+    elif disputed or profile.get("warning"):
         rating = "Check the original"
-    elif profile["attributed"] and (profile["methods"] or profile["references"]):
+    elif profile.get("direct_support"):
+        rating = "Well supported within scope"
+    elif profile.get("attributed") and (profile.get("methods") or profile.get("references")):
         rating = "Sourcing details present"
     else:
         rating = "Limited sourcing details"
@@ -112,10 +132,15 @@ def report(profile, pool):
                 interval=wilson(positive, count))
 
 
-def guidance(profile, pool):
+def guidance(profile, pool, *, disputed=False, for_model=True):
     """Model context about sourcing, separate from the truth of a specific claim."""
-    info = report(profile, pool)
+    info = report(profile, pool, disputed=disputed)
     text = info["label"] + ". " + info["summary"]
+    if for_model and disputed:
+        text += " Address this specific disagreement before relying on the claim."
+    elif for_model and profile.get("direct_support") and not profile.get("warning"):
+        text += (" Answer directly within the documented scope. Remain open to correction "
+                 "without adding a generic caveat.")
     if info["reviewed"]:
         lo, hi = info["interval"]
         text += (f" User confirmed {info['confirmed']}/{info['reviewed']} reviewed claims "
