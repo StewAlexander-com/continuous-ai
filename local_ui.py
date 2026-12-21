@@ -46,6 +46,7 @@ class ReviewJob:
                 raise document_review.Cancelled
             if stage in ("Saving document memories", "Preparing reply"):
                 self.committing = True
+            self.updated = time.monotonic()
             self.position = dict(stage=stage, completed=completed, total=total, unit=unit)
 
     def status(self, cancel=False):
@@ -54,9 +55,10 @@ class ReviewJob:
                 return dict(id=self.id, done=True, **self.result)
             if cancel and not self.committing:
                 self.cancelled = True
+            now = time.monotonic()
             return dict(id=self.id, done=False, filename=self.filename,
                         cancellable=not self.committing, stopping=self.cancelled,
-                        elapsed=int(time.monotonic()-self.started), **self.position)
+                        elapsed=int(now-self.started), idle=int(now-self.updated), **self.position)
 
     def run(self, app, tmp, path, meta):
         result = dict(error="Review interrupted.")

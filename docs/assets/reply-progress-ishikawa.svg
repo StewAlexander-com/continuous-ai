@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="414" viewBox="0 0 1160 414" role="img" aria-labelledby="title desc">
+  <title id="title">Why the reply bar looked stuck</title>
+  <desc id="desc">The session reported one stage for the entire reply. The model call returned only a final result. The browser removed the value for unknown totals. Styling showed an empty track. The clock showed total time. Tests skipped the transition from reading to writing.</desc>
+  <rect width="1160" height="414" rx="18" fill="#101b25"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#f7f3e9">
+    <text x="34" y="42" font-weight="bold" font-size="24">Why the reply bar looked stuck</text>
+    <text x="1122" y="40" text-anchor="end" font-size="14" fill="#b9dcd6" letter-spacing="2">AIDA  /  ISHIKAWA</text>
+    <g stroke="#79bad0" stroke-width="3" fill="none" stroke-linecap="round">
+      <path d="M36 225H890 M870 215L890 225L870 235"/>
+      <path d="M182 159L242 225L182 291 M470 159L530 225L470 291 M758 159L818 225L758 291"/>
+    </g>
+    <g fill="#67d3ff">
+      <circle cx="242" cy="225" r="6"/><circle cx="530" cy="225" r="6"/><circle cx="818" cy="225" r="6"/>
+    </g>
+    <g font-size="19" font-weight="bold" fill="#91dcff">
+      <text x="36" y="90">Session</text>
+      <text x="324" y="90">Model call</text>
+      <text x="612" y="90">Browser</text>
+      <text x="36" y="320">Timing</text>
+      <text x="324" y="320">Rendering</text>
+      <text x="612" y="320">Test coverage</text>
+    </g>
+    <g font-size="17">
+      <text x="36" y="118">One status update covered<tspan x="36" dy="23">the entire reply.</tspan></text>
+      <text x="324" y="118">The browser path waited<tspan x="324" dy="23">for the complete answer.</tspan></text>
+      <text x="612" y="118">With no known total, the UI<tspan x="612" dy="23">cleared the previous value.</tspan></text>
+      <text x="36" y="348">The clock counted the full<tspan x="36" dy="23">job, including reading.</tspan></text>
+      <text x="324" y="348">The custom track had no<tspan x="324" dy="23">visible activity indicator.</tspan></text>
+      <text x="612" y="348">The CSV test jumped from<tspan x="612" dy="23">40% read to the final answer.</tspan></text>
+    </g>
+    <rect x="904" y="165" width="228" height="120" rx="14" fill="#192b36" stroke="#d9bd8e" stroke-width="2"/>
+    <text x="1018" y="198" text-anchor="middle" font-size="14" fill="#d9bd8e" letter-spacing="2">EFFECT</text>
+    <text x="1018" y="230" text-anchor="middle" font-weight="bold" font-size="20">Empty reply bar<tspan x="1018" dy="27">while time ticks</tspan></text>
+  </g>
+</svg>

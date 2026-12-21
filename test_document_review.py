@@ -5,7 +5,7 @@ import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import docx
 import fitz
@@ -99,6 +99,18 @@ class Review(unittest.TestCase):
             ok, _, text = filereader.load_file(str(path))
             self.assertTrue(ok)
             self.assertIn("Row number 501", text)
+
+    def test_total_time_and_last_update_are_independent(self):
+        with patch("local_ui.time.monotonic", return_value=100) as now:
+            job = local_ui.ReviewJob("data.csv")
+            now.return_value = 379
+            job.progress("Waiting for model")
+            now.return_value = 414
+            status = job.status()
+            self.assertEqual((status["elapsed"], status["idle"]), (314, 35))
+            job.progress("Writing reply", 12, 0, "draft characters")
+            self.assertEqual(job.status()["idle"], 0)
+            self.assertEqual(job.status()["elapsed"], 314)
 
     def test_background_status_stop_and_cleanup(self):
         app = local_ui.App({})

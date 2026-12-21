@@ -11,7 +11,7 @@ async function page(store,hash="",mode="ok"){
   const calls=[],elements=new Map(),created=[];
   const element=()=>({value:"",textContent:"",files:[],children:[],
     append(...els){this.children.push(...els)},replaceChildren(...els){this.children=els},
-    remove(){},setAttribute(k,v){this[k]=v},click(){this.onclick?.()}});
+    remove(){},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},click(){this.onclick?.()}});
   const get=id=>{
     if(!elements.has(id))elements.set(id,element());
     return elements.get(id);
@@ -28,7 +28,7 @@ async function page(store,hash="",mode="ok"){
   },fetch:async (url,opts)=>{
     if(url==="/document"){
       calls.push(["document",opts.headers["X-Aida"],opts.body]);
-      if(mode==="reviewing")return new Response(JSON.stringify({data:{
+      if(mode==="reviewing"||mode==="generating")return new Response(JSON.stringify({data:{
         id:"test",stage:"Reading text",completed:4,total:10,unit:"characters",elapsed:65,cancellable:true
       }}));
       return new Response(JSON.stringify({data:{id:"test",done:true,answer:{text:"Saved",enabled:false}}}));
@@ -39,6 +39,10 @@ async function page(store,hash="",mode="ok"){
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
     const data=action==="doctor"&&mode==="models"?
       {backend:"ollama",models:["small:latest","old","new"],chat:"new",review:"small",previous_models:["old","small"]}:
+      action==="review-status"&&mode==="generating"&&calls.length===4?
+        {id:"test",stage:"Waiting for model",completed:0,total:0,unit:"",elapsed:314,idle:35,cancellable:false}:
+      action==="review-status"&&mode==="generating"&&calls.length===5?
+        {id:"test",stage:"Writing reply",completed:52,total:0,unit:"draft characters",elapsed:315,idle:0,cancellable:false}:
       action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
       action==="doctor"?{models:[],document_limit:7*2**20,document_review_enabled:true,chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
@@ -131,12 +135,35 @@ test("a CSV review shows real progress and polls without uploading again",async(
   assert.equal(meter.max,10);
   assert.equal(meter.value,4);
   assert.ok(p.created.some(([,el])=>el.textContent==="40%"));
-  assert.ok(p.created.some(([,el])=>el.textContent.includes("1m 05s elapsed")));
+  assert.ok(p.created.some(([,el])=>el.textContent.includes("1m 05s total elapsed")));
   await turn();
   assert.deepEqual(p.calls.map(([action])=>action),["doctor","voice","document","review-status"]);
   assert.equal(p.get("question").value,"");
 });
 
+
+test("reply activity replaces the old percentage, warns on silence and completes once",async()=>{
+  const p=await page(new Map(),"#fixture","generating");
+  p.get("document").files=[Object.assign(new Blob(["a,b"]),{name:"data.csv"})];
+  await p.send();
+  const part=cls=>p.created.find(([,el])=>el.className===cls)[1];
+  const meter=p.created.find(([tag])=>tag==="progress")[1];
+  assert.equal(meter.value,4);
+  await turn();
+  assert.equal(part("readingTitle").textContent,"Waiting for model");
+  assert.equal(meter.value,undefined);
+  assert.equal(part("readingPercent").textContent,"");
+  assert.match(part("readingDetail").textContent,/5m 14s total elapsed · No new update for 35s/);
+  assert.equal(p.created.find(([,el])=>el.textContent==="Stop review")[1].hidden,true);
+  await turn();
+  assert.equal(meter["aria-label"],"Writing reply");
+  assert.equal(part("readingDetail").textContent,"52 draft characters · 5m 15s total elapsed");
+  assert.equal(part("readingPercent").textContent,"");
+  await turn();
+  assert.equal(p.calls.filter(([action])=>action==="document").length,1);
+  assert.equal(p.get("send").disabled,false);
+  assert.ok(p.created.some(([,el])=>el.textContent==="Done"));
+});
 
 test("every supported attachment discloses automatic memory review",async()=>{
   const p=await page(new Map(),"#fixture");

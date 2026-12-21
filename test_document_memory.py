@@ -9,6 +9,7 @@ import threading
 import time
 import unittest
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 import docx
 import fitz
@@ -57,6 +58,54 @@ class DocumentMemory(unittest.TestCase):
         s.llm.chat.return_value = {"message": {"content": "Chat reply."}}
         s.start()
         return s
+
+    def test_reply_counts_without_private_text_even_when_verifying(self):
+        job = local_ui.ReviewJob("table.csv")
+        self.s.document_osmosis_enabled = False
+        seen = []
+
+        def update(*args):
+            job.progress(*args)
+            seen.append(job.status(cancel=False))
+
+        def stream():
+            yield SimpleNamespace(message=SimpleNamespace(thinking="private analysis", content=""))
+            yield {"message": {"thinking": "still private"}}
+            yield {"message": {"content": "draft"}}
+            yield {"message": {"content": " text"}}
+
+        self.s.llm.chat.return_value = stream()
+        with patch("verify.should_buffer_for_cove", return_value=True), patch(
+                "verify.revise_draft", return_value=("Final answer", Mock())):
+            reply = self.s.chat("What changed?", progress=update,
+                                document=session.document_review.Document("table.csv", "a,b"))
+        self.s.llm.chat.assert_called_once()
+        self.assertTrue(self.s.llm.chat.call_args.kwargs["stream"])
+        stages = [(s["stage"], s["completed"]) for s in seen]
+        self.assertIn(("Waiting for model", 0), stages)
+        self.assertEqual(stages[-6:], [("Model working", 1), ("Model working", 2),
+                                       ("Writing reply", 5), ("Writing reply", 10),
+                                       ("Checking reply", 0), ("Finalizing reply", 0)])
+        self.assertTrue(all(not s["cancellable"] and not s["total"] for s in seen[-6:]))
+        self.assertNotIn("private", json.dumps(seen))
+        self.assertNotIn("draft text", json.dumps(seen))
+        self.assertNotIn("draft text", reply)
+        self.assertTrue(reply.startswith("Final answer"))
+        self.assertFalse(job.status(cancel=True)["stopping"])
+
+    def test_stream_failure_resets_counter_and_preserves_final_answer(self):
+        self.s.document_osmosis_enabled = False
+        def interrupted():
+            yield {"message": {"content": "abandoned"}}
+            raise OSError("interrupted")
+        self.s.llm.chat.side_effect = [interrupted(), {"message": {"content": "Fallback reply"}}]
+        stages = []
+        reply = self.s.chat("What changed?", progress=lambda *args: stages.append(args),
+                            document=session.document_review.Document("table.csv", "a,b"))
+        self.assertIn(("Waiting for a non-streamed reply",), stages)
+        self.assertTrue(reply.startswith("Fallback reply"))
+        self.assertNotIn("abandoned", reply)
+        self.assertEqual(self.s.llm.chat.call_count, 2)
 
     def test_upload_full_review_memory_and_reload(self):
         app = local_ui.App(dict(max_attach_mb=7, pdf_max_pages=5, pdf_ocr_enabled=False,

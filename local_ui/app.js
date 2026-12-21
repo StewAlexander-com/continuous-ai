@@ -591,13 +591,15 @@ function reviewPanel(reply){
   const title=node("span","Uploading document…","readingTitle");
   const percent=node("span","","readingPercent"),line=node("div","","bar");
   line.append(title,percent);
-  const meter=node("progress","");
+  const track=node("div","","readingTrack"),meter=node("progress","");
+  title.setAttribute("role","status");
   meter.setAttribute("aria-label","Document review");
+  track.append(meter);
   const details=node("div","","bar"),detail=node("span","","readingDetail");
   const stop=node("button","Stop review");
   stop.hidden=true;
   details.append(detail,stop);
-  panel.append(line,meter,details);
+  panel.append(line,track,details);
   reply.textContent="";
   reply.append(panel);
   return {title,percent,meter,detail,stop};
@@ -616,8 +618,9 @@ async function watchReview(job,panel){
     }catch(e){notice(e.message);stop.disabled=false}
   };
   while(!job.done){
-    const {stage,completed,total,unit,elapsed}=job;
-    title.textContent=stopping||job.stopping?"Stopping after the current step…":stage;
+    const {stage,completed,total,unit,elapsed,idle=0}=job;
+    const label=stopping||job.stopping?"Stopping after the current step…":stage;
+    if(title.textContent!==label)title.textContent=label;
     meter.setAttribute("aria-label",stage);
     let count="";
     if(total){
@@ -630,7 +633,8 @@ async function watchReview(job,panel){
       percent.textContent="";
     }
     if(!total&&completed)count=completed.toLocaleString()+" "+unit+" · ";
-    detail.textContent=count+Math.floor(elapsed/60)+"m "+String(elapsed%60).padStart(2,"0")+"s elapsed";
+    const quiet=idle>=30?" · No new update for "+idle+"s":"";
+    detail.textContent=count+Math.floor(elapsed/60)+"m "+String(elapsed%60).padStart(2,"0")+"s total elapsed"+quiet;
     stop.hidden=!job.cancellable||job.stopping;
     await new Promise(resolve=>setTimeout(resolve,500));
     job=await api("review-status",{id});
