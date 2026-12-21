@@ -61,3 +61,6 @@ voices-v1.0.bin
 # Your machine-specific deltas live here and are never committed;
 # :enable / :disable / :allow write to this file, not to config.yaml.
 config.local.yaml
+
+# Private staging area for verified upgrades
+.aida-upgrade-*/

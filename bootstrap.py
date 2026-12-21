@@ -40,7 +40,9 @@ def installed(cfg):
     if cfg["inference_backend"] == "ollama":
         _assert_local_ollama_host()
         import ollama
-        return [m.model for m in ollama.Client(timeout=3).list().models]
+        return [m.model for m in ollama.Client(timeout=3).list().models
+                if not getattr(m, "remote_host", None)
+                and not m.model.lower().endswith(("-cloud", ":cloud"))]
     backend = create_backend_from_config(cfg)
     with backend._client() as client:
         r = client.get(backend.base_url + "/models", headers=backend._headers(), timeout=3)
@@ -78,14 +80,20 @@ def diagnostics(cfg):
 
 def save_models(chat, review, path=BASE):
     import tempfile
-    effective(path=path)
+    current = effective(path=path)
     local = localconfig.local_path(path)
     data = yaml.safe_load(local.read_text(encoding="utf-8")) if local.exists() else {}
+    previous = [current["model_name"], current["base_model"]]
     data = dict(data or {}, model_name=chat, base_model=review)
+    if previous != [chat, review]:
+        data["previous_models"] = previous
     with tempfile.NamedTemporaryFile(mode="w", dir=local.parent, delete=False,
                                     encoding="utf-8") as tmp:
         tmp.write(localconfig.HEADER + "\n" + yaml.safe_dump(data, sort_keys=False))
-    os.replace(tmp.name, local)
+    try:
+        os.replace(tmp.name, local)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     print("Saved chat and review models in config.local.yaml")
 
 
@@ -149,7 +157,15 @@ def main(argv):
     p.add_argument("--model")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--profile")
+    p.add_argument("--upgrade", nargs="?", const="")
     args, rest = p.parse_known_args(argv)
+    if args.upgrade is not None or rest[:1] == ["upgrade"]:
+        from upgrade import run
+        if (args.profile or args.model or
+                (args.upgrade is not None and rest not in ([], ["setup"])) or len(rest) > 2):
+            raise ValueError("Use setup --upgrade [old folder] or upgrade [old folder].")
+        folder = args.upgrade if args.upgrade is not None else next(iter(rest[1:]), None)
+        return run(ROOT, folder, args.dry_run)
     if args.profile:
         from memory_service import profile_path
         selected = profile_path(args.profile)
@@ -160,7 +176,7 @@ def main(argv):
         storage._DB_PATH = selected
     cmd = rest[0] if rest else "web"
     if cmd in ("help","--help","-h") and not args.dry_run:
-        print("Aida: web (default, opens or reopens your browser) | chat (terminal) | setup | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
+        print("Aida: web (default, opens or reopens your browser) | chat (terminal) | setup | upgrade [old folder] | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
         print("Use --profile NAME for a separate imported memory database. Run memory -h for options.")
         return
     if cmd in ("memory", "status", "snapshot", "forget") and not args.dry_run:

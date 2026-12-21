@@ -4,6 +4,19 @@
 
 Aida opens in your local browser, not on a hosted chat website. Repeat the [same launcher](../README.md#try-aida) whenever you close the tab. For terminal chat use `bash run.sh chat` or `.\Aida.cmd chat`.
 
+## Moving from an older folder
+
+Follow [Upgrade Aida](../README.md#upgrade-aida). Always select a trusted installation. The preview shows what Aida will copy. Personal settings can contain local API keys, and logs can contain private conversations.
+
+- The upgrade copies the standard database, named profiles, logs, snapshots, deliberation and correction records. It carries over `config.local.yaml` and common older preferences for models, language model settings, voice, theme, document memory and search. Check any other edits you made directly in `config.yaml` against the new defaults.
+- The previous folder remains your fallback. Code, virtual environments, `.env`, trained adapters, training data and optional voice binaries stay there. Reinstall optional voice support in the new folder if needed. Ollama keeps its own model library.
+- If you use a separate `SEEDLING_DB_PATH`, back it up and make a separate copy before starting the new version. Point the new launcher at the copy. The folder wizard stops when this environment variable is set.
+- For a Git checkout updated in place, back up the profile **before** updating, run ordinary setup again and press Enter to keep the models. Skip the copy wizard.
+- If you already installed dependencies in a clean destination, preview with `bash run.sh upgrade "/path/to/old Aida" --dry-run` or `.\Aida.cmd upgrade "C:\path to old Aida" --dry-run`. Remove `--dry-run` to confirm the copy.
+- Close both launchers during migration. Very old versions may lack profile locks. If a check fails, keep the old folder and retry with a fresh destination. The wizard refuses to merge existing profiles or follow linked files. If you return to the old version, open its original folder only. New changes stay in the new folder.
+
+Model choices apply to the installation, including named profiles. Test a new tag before saving. The test checks that a model returns text, without evaluating answer quality. The previous pair can be loaded again while those models are installed. The wizard never deletes a model. A stopped download may leave partial data in Ollama.
+
 ## Start with a smaller model
 
 Choose option **1** in setup for `llama3.2` as both chat and review model. Setup asks before downloading a missing model. Smaller models can be less capable.

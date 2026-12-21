@@ -56,6 +56,9 @@ jobs:
       - name: Native desktop and portable memory checks
         run: python test_desktop_paths.py
 
+      - name: Upgrade older profiles and switch local models
+        run: python test_upgrades.py
+
       - name: Browser default, close and reopen, profile isolation and restart
         run: python test_browser_launcher.py
 

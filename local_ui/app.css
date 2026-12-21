@@ -139,3 +139,14 @@ main{padding:16px}
 .sourceCheck small{margin-top:4px;line-height:1.45}
 .card .sourceCheck p{margin-top:10px;font-size:15px}
 .sourceCheck svg{display:block;width:min(100%,280px);margin:7px 0;background:var(--line);fill:var(--mint);border-radius:6px}
+
+#system .card {padding:20px;margin:16px 0}
+#system summary,#system a {color:#86cfff}
+#system summary {font-weight:600}
+#system details p,#modelHint,#previousPair {font-size:15px;color:var(--muted);margin:14px 0}
+#currentPair {margin-top:6px;color:var(--mint)}
+#system .grid label {min-width:0;margin:16px 0 8px}
+#system label small {font-size:14px;margin:0}
+.modelActions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#modelResult:not(:empty),#pullStatus:not(:empty) {margin-top:14px;color:var(--mint)}
+#pullMeter {width:100%;margin-top:14px;accent-color:#67d3ff}
