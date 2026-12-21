@@ -6,6 +6,7 @@
 
   const small = canvas.dataset.ribbon === "thinking";
   const tau = 2 * Math.PI;
+  const turnSeconds = 48;
   const {cos, sin} = Math;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   const strands = small ? 40 : 108;
@@ -61,8 +62,10 @@
     ctx.translate(size/2, size/2);
     ctx.scale(size/1200, size/1200);
     ctx.globalCompositeOperation = "lighter";
+    // Positive canvas rotation is clockwise. Both sizes share the same turn
+    // rate, independently of the faster weave inside the thinking indicator.
+    ctx.rotate(-.45 + tau * seconds / turnSeconds);
     const t = seconds * (small ? 1.65 : 1);
-    ctx.rotate(-.45 + .13*sin(.37*t));
     ctx.fillStyle = "#ffd49b";
     for (const star of dust) {
       ctx.globalAlpha = .24 + .2*sin(t + 5*star.a);
