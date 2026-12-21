@@ -52,15 +52,20 @@ def select(pages, complete, context, progress=None):
     budget = max(4000, min(24000, (context - 600) * 2))
     items = list(passages(pages))
     skipped = 0
+    stage = 0
     while items:
+        stage += 1
         batches = list(_batches(items, budget))
         chosen = []
+        label = f"Choosing PDF memories · pass {stage}"
+        if progress:
+            progress(label, 0, len(batches), "groups")
         for index, batch in enumerate(batches, 1):
-            if progress:
-                progress(f"Reviewing PDF excerpts · group {index} of {len(batches)}")
             lines = "\n".join(f"{i}. {text}" for i, (_, text) in enumerate(batch, 1))
             raw = complete([{"role": "system", "content": _PROMPT},
                             {"role": "user", "content": lines}])
+            if progress:
+                progress(label, index, len(batches), "groups")
             try:
                 ids = json.loads(raw.strip().removeprefix("```json").removesuffix("```").strip())
             except json.JSONDecodeError:

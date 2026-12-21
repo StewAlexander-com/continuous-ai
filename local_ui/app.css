@@ -121,3 +121,16 @@ main{padding:16px}
 .hint{font-size:12px}
 #composer{padding:12px}
 }
+
+.bubble:has(.reading){width:min(100%,590px)}
+.reading{padding:16px 18px;background:var(--panel);border:1px solid #426575;border-radius:14px;white-space:normal}
+.readingTitle{font-size:16px;font-weight:600}
+.readingPercent{color:#85dbff;font-weight:700}
+.readingDetail,.readingPercent{font-variant-numeric:tabular-nums}
+.readingDetail{color:var(--muted);font-size:13px}
+.reading button{font-size:13px;padding:6px 10px}
+.reading progress{display:block;width:100%;height:10px;margin:13px 0;accent-color:#67d3ff;border:0;border-radius:8px;background:var(--line);overflow:hidden}
+.reading progress::-webkit-progress-bar{background:var(--line)}
+.reading progress::-webkit-progress-value{background:#67d3ff;border-radius:8px}
+.reading progress::-moz-progress-bar{background:#67d3ff;border-radius:8px}
+.reading progress:indeterminate{opacity:.7}

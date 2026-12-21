@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-DEFAULT_PDF_MAX_PAGES = 500
+DEFAULT_PDF_MAX_PAGES = 0  # all pages
 DEFAULT_PDF_MIN_CHARS_PER_PAGE = 25
-DEFAULT_PDF_MIN_EXTRACTABLE_RATIO = 0.02
+DEFAULT_PDF_MIN_EXTRACTABLE_RATIO = 0.0
 DEFAULT_PDF_OCR_DPI_SCALE = 2.0
 
 
@@ -105,7 +105,7 @@ def _page_body(page, fitz, *, opts: PdfOptions) -> tuple[str, str]:
 
 
 def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
-                pdfs: list[PdfDocument] | None = None) -> tuple[bool, str, str]:
+                pdfs: list[PdfDocument] | None = None, progress=None) -> tuple[bool, str, str]:
     """Extract page-marked text from a user-named PDF. Returns (ok, name_or_err, text)."""
     options = opts or PdfOptions()
     if not options.enabled:
@@ -131,7 +131,7 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
         if total_pages == 0:
             return False, f"{name} is an empty PDF (0 pages).", ""
 
-        cap = max(1, options.max_pages)
+        cap = options.max_pages if options.max_pages > 0 else total_pages
         pages_to_read = min(total_pages, cap)
         truncated = total_pages > cap
 
@@ -141,11 +141,15 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
         pages = []
         sections: list[str] = []
 
+        if progress:
+            progress("Extracting PDF text", 0, pages_to_read, "pages")
         for idx in range(pages_to_read):
             page = doc.load_page(idx)
             body, method = _page_body(page, fitz, opts=options)
             pages.append(body)
             page_no = idx + 1
+            if progress:
+                progress("Extracting PDF text", page_no, pages_to_read, "pages")
             if method == "image-only":
                 image_only_pages.append(page_no)
                 sections.append(f"--- Page {page_no} ---\n"
@@ -161,7 +165,7 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
         ratio = meaningful_pages / pages_to_read if pages_to_read else 0.0
         total_chars = sum(len(s) for s in sections)
 
-        if meaningful_pages == 0 or total_chars < 40:
+        if meaningful_pages == 0:
             ocr_hint = ""
             if options.ocr_enabled and not _ocr_runtime_ready():
                 ocr_hint = (" Install Tesseract (brew/apt) plus "
@@ -219,7 +223,7 @@ def extract_pdf(path: Path, *, opts: PdfOptions | None = None,
 
 def load_pdf(path_str: str, max_mb: int | None = None,
              opts: PdfOptions | None = None,
-             pdfs: list[PdfDocument] | None = None) -> tuple[bool, str, str]:
+             pdfs: list[PdfDocument] | None = None, progress=None) -> tuple[bool, str, str]:
     """Validate + extract a user-named PDF. Size check mirrors load_file()."""
     _DEFAULT_MAX_MB = 50
     if not path_str or not path_str.strip():
@@ -237,4 +241,4 @@ def load_pdf(path_str: str, max_mb: int | None = None,
     if size > limit:
         return False, (f"{p.name} is {size/1024/1024:.1f} MB -- over the {limit//1024//1024} MB "
                        "attach limit. Raise max_attach_mb in config.yaml, or attach an excerpt."), ""
-    return extract_pdf(p, opts=opts, pdfs=pdfs)
+    return extract_pdf(p, opts=opts, pdfs=pdfs, progress=progress)

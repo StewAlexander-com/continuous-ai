@@ -407,7 +407,7 @@ def _handle_help_command() -> None:
         "  :allow             list search folders; :allow <path> / :allow drop N",
         "  :capabilities      list gated flags and their state (read-only listing)",
         "  :enable <flag>     turn on a capability gate: search / scan (:disable too)",
-        "  :more              next chunk of a large attached file",
+        "  :more              next section of a directory listing or search",
         "                     (after a bad :read path: reply  y/1  or a number)",
         "  :reflect           sleep pass: review archived beliefs + old insights",
         "  :recall [last]     check completed chats with local source references",
@@ -904,11 +904,11 @@ def _dispatch_voice_after_reply(
                              "or type ':voice off' to mute]"))
 
 
-def _pdf_review_args(read_state):
-    # Staging alone must not trigger model calls or memory writes. Review once
-    # on submission, not again when the reader pages through with :more.
+def _document_review_args(read_state):
+    # Staging alone must not trigger model calls or memory writes.
     pdfs = (read_state or {}).pop("pdfs", ())
-    return {"pdfs": pdfs} if pdfs else {}
+    document = (read_state or {}).pop("document", None)
+    return {"document": document, "pdfs": pdfs} if document else {}
 
 
 def _stream_turn(session, turn_text: str, *,
@@ -930,7 +930,7 @@ def _stream_turn(session, turn_text: str, *,
         _writer.feed(tok)
 
     try:
-        response = session.chat(turn_text, on_token=_on_token, **_pdf_review_args(read_state))
+        response = session.chat(turn_text, on_token=_on_token, **_document_review_args(read_state))
     finally:
         _spinner.stop()
     if _writer is not None:
@@ -1680,11 +1680,8 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
                          read_pick_state: dict | None = None) -> None:
     """Handle ':read <path>' — attach a local text/py/csv file as the turn.
 
-    The runtime (filereader) reads the named file deterministically; its REAL
-    contents are fed in as a normal graded turn. Large text/py files are shown in
-    a context-budgeted CHUNK; ':more' pages forward. CSV is a structural summary
-    (not paged). The model never reaches files on its own; every partial view
-    carries an explicit paging notice so it can't characterize unseen content.
+    Stage a file for automatic review once submitted. Only directory listings
+    and search results need manual paging.
     """
     import filereader
     if read_pick_state is not None:
@@ -1729,26 +1726,6 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
     # If the user appended a question/comment, ask it; else a generic orient prompt.
     # Citation grounding lives in _read_ask_suffix (same contract as staged turns).
     ask = "\n\n" + _read_ask_suffix(question=question, fname=name)
-
-    if filereader.is_csv(name):
-        block = filereader.format_csv_block(text, name)
-        read_state.clear()   # CSV summary is complete; nothing to page
-        if question:
-            # One-shot: the user asked something up front — answer now (unchanged).
-            print("  " + ui.dim(f"[attached {name} — CSV summary]"))
-            _stream_turn(session, block + ask, voice_prefs=voice_prefs,
-                         read_state=read_state, voice_speak=voice_speak)
-        else:
-            # Attach only: stage the summary and AWAIT the user's question, so
-            # she never answers before they've said what they want.
-            read_state.update({
-                "name": name, "text": text, "done": True,
-                "kind": "csv", "staged": [block],
-                "source_path": str(Path(path).expanduser().resolve()),
-            })
-            print("  " + ui.dim(f"[attached {name} — CSV summary. Ask a question about "
-                                 "it, or press Enter for a quick orientation.]"))
-        return
 
     if filereader.is_directory_listing(name):
         budget = filereader.budget_chars(_config_num_ctx(config))
@@ -1812,33 +1789,21 @@ def _handle_read_command(session, user_input: str, config: dict, read_state: dic
         print("  " + ui.dim(f"[attached {name} — chunk {chunk['chunk_no']}{tail}]"))
         return
 
-    budget = filereader.budget_chars(_config_num_ctx(config))
-    chunk = filereader.read_chunk(text, name, char_offset=0, budget=budget)
-    # Cache the full decoded text + where we are, so :more pages from memory.
+    from document_review import Document
+    # Keep the complete extraction staged until the user actually submits it.
+    # The session builds the bounded model prompt using the submitted question.
+    block = filereader._wrap(name, text if len(text) <= 2000 else "")
     read_state.clear()
-    read_state.update({"name": name, "text": text, "offset": chunk["next_offset"],
-                       "total": chunk["total"], "budget": budget, "done": chunk["done"],
-                       "chunk_no": chunk["chunk_no"],
-                       "kind": "file", "staged": [chunk["block"]],
-                       "source_path": str(Path(path).expanduser().resolve())})
-    if pdfs:
-        read_state["pdfs"] = pdfs
+    read_state.update(name=name, text=text, kind="file", done=True, staged=[block],
+                      document=Document(name, text), pdfs=pdfs,
+                      source_path=str(Path(path).expanduser().resolve()))
     if question:
-        # One-shot: the user asked up front — answer on chunk 1 now (unchanged).
-        # Paging state is kept so ':more' still works afterward if they want it.
-        tail = "" if chunk["done"] else " (':more' for the next part)"
-        print("  " + ui.dim(f"[attached {name} — chunk {chunk['chunk_no']}{tail}]"))
-        read_state["staged"] = []          # consumed by this immediate answer
-        _stream_turn(session, chunk["block"] + ask, voice_prefs=voice_prefs,
+        print("  " + ui.dim(f"[reviewing {name} — all extracted text]"))
+        read_state["staged"] = []
+        _stream_turn(session, block + ask, voice_prefs=voice_prefs,
                      read_state=read_state, voice_speak=voice_speak)
     else:
-        # Attach only: STAGE the chunk and do NOT call the model. This is the fix
-        # for "Aida answers before I can type ':more'" — she now waits until the
-        # user pages what they want and asks.
-        tail = (" (':more' for the next part, or ask a question about it)"
-                if not chunk["done"] else
-                " (ask a question about it, or press Enter for a quick orientation)")
-        print("  " + ui.dim(f"[attached {name} — chunk {chunk['chunk_no']}{tail}]"))
+        print("  " + ui.dim(f"[attached {name} — ask a question or press Enter to review]"))
 
 
 def _try_read_pick_turn(
@@ -2494,7 +2459,7 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
                 _reply_writer.feed(tok)
 
             try:
-                response = session.chat(turn_text, on_token=_on_token, **_pdf_review_args(read_state))
+                response = session.chat(turn_text, on_token=_on_token, **_document_review_args(read_state))
             finally:
                 _spinner.stop()                     # also clears the [memory]/no-stream paths
 

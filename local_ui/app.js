@@ -10,7 +10,7 @@ try{
   else token=sessionStorage.getItem(sessionKey)||"";
 }catch{tabStorage=false}
 if(location.hash)history.replaceState(null,"","/");
-let connected=false, pdfLimit=0, pdfReview=false;
+let connected=false, documentLimit=0, pdfReview=false;
 let state, pending=false, previewed;
 let speaking=false,clip=null,player=null,audioURL=null,voiceEpoch=0,engine="",muteQueued=false;
 function voiceStatus(msg){
@@ -105,33 +105,15 @@ function disconnected(){
   connection(false,msg);
   return new Error(msg);
 }
-async function pdfResponse(resp,progress){
-  let pending="",result;
-  const reader=resp.body.pipeThrough(new TextDecoderStream()).getReader();
-  for(;;){
-    const {value,done}=await reader.read();
-    if(done)break;
-    const lines=(pending+value).split("\n");
-    pending=lines.pop();
-    for(const line of lines){
-      const record=JSON.parse(line);
-      if(record.progress)progress(record.progress);
-      else result=record;
-    }
-  }
-  if(!result)throw Error("Incomplete PDF response.");
-  return result;
-}
-async function api(action,fields={},pdf=null,progress=null){
+async function api(action,fields={},file=null){
   if(!token)throw disconnected();
   let resp,body;
   try{
-    if(pdf){
-      const payload=new Blob([JSON.stringify(fields),"\n",pdf],{type:"application/octet-stream"});
-      resp=await fetch("/pdf",{method:"POST",headers:{"X-Aida":token},body:payload});
-      if(resp.ok)body=await pdfResponse(resp,progress);
+    if(file){
+      const payload=new Blob([JSON.stringify(fields),"\n",file],{type:"application/octet-stream"});
+      resp=await fetch("/document",{method:"POST",headers:{"X-Aida":token},body:payload});
     }else resp=await fetch("/api",{method:"POST",headers:{"Content-Type":"application/json","X-Aida":token},body:JSON.stringify({action,...fields})});
-    if(!body&&resp.status!==403)body=await resp.json();
+    if(resp.status!==403)body=await resp.json();
   }catch{
     const error=new Error("Connection lost. Delivery is uncertain. Retry checks the connection without repeating your request.");
     connection(false,error.message);
@@ -475,8 +457,8 @@ function sourcePanel(reply,receipt){
   details.append(node("code",receipt.version+" · Report SHA-256 "+receipt.fingerprint));
   reply.append(details);
 }
-function read(file){
-  if(!file||file.size>5000000||!file.size)throw Error("Choose a nonempty file up to 5 MB.");
+function readMemoryPackage(file){
+  if(!file||file.size>5000000||!file.size)throw Error("Choose a nonempty memory package up to 5 MB.");
   return new Promise((ok,no)=>{const r=new FileReader();r.onerror=()=>no(Error("Unreadable file"));r.onload=()=>ok(r.result.split(",")[1]);r.readAsDataURL(file)});
 }
 $("example").onclick=()=>{$("question").value="Remember that I prefer short paragraphs."; $("question").focus()};
@@ -488,26 +470,100 @@ $("document").onchange=()=>{
 };
 $("clear").onclick=()=>{$("document").value="";$("document").onchange()};
 $("question").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
+const reviewKey="aida.lastReview";
+function reviewPanel(reply){
+  const panel=node("div","","reading");
+  const title=node("span","Uploading document…","readingTitle");
+  const percent=node("span","","readingPercent"),line=node("div","","bar");
+  line.append(title,percent);
+  const meter=node("progress","");
+  meter.setAttribute("aria-label","Document review");
+  const details=node("div","","bar"),detail=node("span","","readingDetail");
+  const stop=node("button","Stop review");
+  stop.hidden=true;
+  details.append(detail,stop);
+  panel.append(line,meter,details);
+  reply.textContent="";
+  reply.append(panel);
+  return {title,percent,meter,detail,stop};
+}
+
+async function watchReview(job,panel){
+  const {title,percent,meter,detail,stop}=panel;
+  const id=job.id;
+  let stopping=false;
+  stop.onclick=async()=>{
+    stop.disabled=true;
+    try{
+      const response=await api("review-stop",{id});
+      stopping=response.stopping;
+      if(stopping)title.textContent="Stopping after the current step…";
+    }catch(e){notice(e.message);stop.disabled=false}
+  };
+  while(!job.done){
+    const {stage,completed,total,unit,elapsed}=job;
+    title.textContent=stopping||job.stopping?"Stopping after the current step…":stage;
+    meter.setAttribute("aria-label",stage);
+    let count="";
+    if(total){
+      meter.max=total;
+      meter.value=completed;
+      percent.textContent=Math.floor(100*completed/total)+"%";
+      count=completed.toLocaleString()+" of "+total.toLocaleString()+" "+unit+" · ";
+    }else{
+      meter.removeAttribute("value");
+      percent.textContent="";
+    }
+    detail.textContent=count+Math.floor(elapsed/60)+"m "+String(elapsed%60).padStart(2,"0")+"s elapsed";
+    stop.hidden=!job.cancellable||job.stopping;
+    await new Promise(resolve=>setTimeout(resolve,500));
+    job=await api("review-status",{id});
+  }
+  try{sessionStorage.setItem(reviewKey,id)}catch{}
+  if(job.error)throw Error(job.error);
+  return job.answer;
+}
+function present(answer,reply){
+  reply.textContent=typeof answer==="string"?answer:answer.text;
+  if(answer.recall)sourcePanel(reply,answer.recall);
+  if(typeof answer!=="string")showVoice(answer);
+}
+async function resumeReview(id){
+  try{if(sessionStorage.getItem(reviewKey)===id)return}catch{}
+  const log=$("messages"),reply=node("div","","bubble");
+  const job=await api("review-status",{id});
+  $("welcome").hidden=true;
+  if(job.filename)log.append(node("div",job.filename,"bubble mine"));
+  log.append(reply);
+  $("send").disabled=true;
+  try{
+    const panel=reviewPanel(reply);
+    log.scrollTop=log.scrollHeight;
+    present(await watchReview(job,panel),reply);
+  }catch(e){reply.textContent=e.message}
+  finally{$("send").disabled=!connected;log.scrollTop=log.scrollHeight}
+}
 $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=>{
-  const text=$("question").value.trim();if(!text)return;
-  stopAudio(true);
   const file=$("document").files[0];
-  const pdf=pdfLimit&&file?.name.toLowerCase().endsWith(".pdf")?file:null;
-  if(pdf&&(!pdf.size||pdf.size>pdfLimit))throw Error("Choose a nonempty PDF up to "+pdfLimit/2**20+" MB.");
-  const payload=pdf?{filename:file.name}:file?{file:await read(file),filename:file.name}:{};
+  const draft=$("question").value.trim();
+  if(!file&&!draft)return;
+  const text=draft||"Read this document and summarize the main points.";
+  if(file&&!documentLimit)throw Error("Restart the Aida launcher to enable full document review.");
+  if(file&&(!file.size||file.size>documentLimit))throw Error("Choose a nonempty document up to "+documentLimit/2**20+" MB.");
+  stopAudio(true);
   const user=node("div",(file?file.name+"\n":"")+text,"bubble mine"),reply=node("div","Aida is reading…","bubble");
   const log=$("messages");if($("welcome"))$("welcome").hidden=true;
+  const panel=file?reviewPanel(reply):null;
   log.append(user,reply);log.scrollTop=log.scrollHeight;$("send").disabled=true;
   try{
-    const answer=await api("chat",{text,...payload,voiceUI:true},pdf,msg=>{reply.textContent=msg});
-    reply.textContent=typeof answer==="string"?answer:answer.text;
-    if(answer.recall)sourcePanel(reply,answer.recall);
-    if(typeof answer!=="string")showVoice(answer);
-    if($("question").value.trim()===text)$("question").value="";
-    $("clear").click();
+    const answer=file?await watchReview(await api("chat",{text,filename:file.name},file),panel)
+                     :await api("chat",{text,voiceUI:true});
+    present(answer,reply);
+    if($("question").value.trim()===draft)$("question").value="";
+    if($("document").files[0]===file)$("clear").click();
   }catch(err){
     if(!connected){user.remove();reply.remove();if($("welcome"))$("welcome").hidden=false}
-    else reply.textContent="No answer received. Your draft is still available.";
+    else reply.textContent=file?err.message:"No answer received. Your draft is still available.";
     throw err;
   }
   finally{$("send").disabled=!connected;log.scrollTop=log.scrollHeight}
@@ -535,7 +591,7 @@ $("download").onclick=()=>task(async()=>{
  const a=node("a","");a.href=url;a.download="aida-memory.aida";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);$("key").value="";
 });
 $("package").onchange=$("key").oninput=()=>{$("restore").disabled=true;$("importText").hidden=true};
-const imported=async()=>({file:await read($("package").files[0]),key:$("key").value});
+const imported=async()=>({file:await readMemoryPackage($("package").files[0]),key:$("key").value});
 $("inspect").onclick=()=>task(async()=>{$("importText").textContent=await api("inspect",await imported());$("importText").hidden=false;$("restore").disabled=false});
 $("restore").onclick=()=>task(async()=>{
  if(!confirm("Create a new local memory database? Your current database stays active."))return;
@@ -546,9 +602,9 @@ async function connect(){
   connection(false,"Connecting to local Aida…");
   try{
     const status=await api("doctor");
-    pdfLimit=status.pdf_limit||0;
+    documentLimit=status.document_limit||0;
     pdfReview=!!status.pdf_review;
-    if(pdfLimit)$("document").title="PDFs up to "+pdfLimit/2**20+" MB";
+    if(documentLimit)$("document").title="Documents up to "+documentLimit/2**20+" MB";
     system(status);
     $("continuing").hidden=!status.active_session;
     try{
@@ -560,6 +616,7 @@ async function connect(){
       $("voice").hidden=true;
     }
     connection(true);
+    if(status.review_id)await task(()=>resumeReview(status.review_id));
     if(status.shadow_review&&!pending)$("reviewTab").click();
   }catch(error){
     if(token){

@@ -37,9 +37,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 # --- File ACCEPTANCE limit (can we open it at all?) ---
-# This is separate from how much we SHOW the model. We accept large files (up to
-# ~50 MB by default, configurable) and page through them with :more; we never
-# pour a whole large file into the context window (physically impossible).
+# document_review handles long extractions in bounded sections.
 DEFAULT_MAX_ATTACH_MB = 50
 
 # --- Display heuristics ---
@@ -643,7 +641,8 @@ def _resolve_docx_options(attach_options: dict | None):
 
 
 def load_file(path_str: str, max_mb: int | None = None,
-              pdf_options: dict | None = None, pdfs: list | None = None) -> tuple[bool, str, str]:
+              pdf_options: dict | None = None, pdfs: list | None = None,
+              progress=None) -> tuple[bool, str, str]:
     """Validate + decode a user-named file. Returns (ok, name_or_error, text).
 
     Does NOT format or truncate -- returns the FULL decoded text so the caller
@@ -674,10 +673,10 @@ def load_file(path_str: str, max_mb: int | None = None,
     suffix = p.suffix.lower()
     if suffix == ".pdf":
         from pdfreader import load_pdf
-        return load_pdf(path_str, max_mb, _resolve_pdf_options(pdf_options), pdfs=pdfs)
+        return load_pdf(path_str, max_mb, _resolve_pdf_options(pdf_options), pdfs=pdfs, progress=progress)
     if suffix == ".docx":
         from docxreader import load_docx
-        return load_docx(path_str, max_mb, _resolve_docx_options(pdf_options))
+        return load_docx(path_str, max_mb, _resolve_docx_options(pdf_options), progress=progress)
     if suffix == ".doc":
         from docxreader import legacy_doc_refusal
         return False, legacy_doc_refusal(str(p)), ""

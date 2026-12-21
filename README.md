@@ -78,7 +78,7 @@ Check **Memory** to see what was saved. Use **End session** to finish your conve
 | `:help` | List available commands |
 | `:setup` | Check model and file-reader status |
 | `:read ~/notes.txt` | Attach a local file you choose |
-| `:more` | Read the next section of a long attachment |
+| `:more` | Continue a directory listing or search |
 | `:why` | Inspect saved model conclusions, when available |
 | `:recall` or `:recall last` | Check completed chats against local records. [Inspect sources and verify receipts](docs/audited-recall.md). |
 | `:theme dark` | Change the terminal appearance |
@@ -88,11 +88,17 @@ To correct a saved fact, tell Aida what is wrong and what it should remember ins
 
 </details>
 
-## Reading and remembering PDFs
+## Reviewing documents
 
-Attach a PDF in the browser or use `:read` in terminal chat. Both accept up to **50 MB** by default. Change `max_attach_mb` in `config.local.yaml` and restart Aida to adjust the limit. Extraction checks up to `pdf_max_pages` (500 by default). Scans may require OCR. The reply reports coverage and missing text. For a long PDF, send `:more` to continue through the chat excerpts.
+Choose **Attach file** and send a question, or send just the file for a summary. Aida accepts PDFs, DOCX, TXT, Markdown, CSV, JSON, Python and log files up to **50 MB** by default. To change the limit, set `max_attach_mb` in `config.local.yaml` and restart Aida.
 
-When you send the attachment, the local review model also considers short passages across the extracted pages, including pages beyond the first chat excerpt. Large documents can take several minutes. Aida shows which passages she kept and their page numbers. She can select none. These are unverified document claims in **Memory**. Ask about the topic in a later chat to use them. As with other beliefs, ranking and archival affect recall.
+Long documents run as a background job. Aida reads every section of the extracted text, combines the notes for your question and gives one answer. Each progress bar measures the current step. A dense book may take a long time on a local model. Keep the launcher running. You can reload the tab, reopen the workspace or stop the review between steps before saving begins. One review runs at a time. Terminal `:read` also reviews the full extraction when you submit a question or press Enter.
+
+The answer uses condensed notes for long files, so individual details can be lost. Scanned PDFs may need OCR. Figures and embedded objects are outside the text review. PDF and Word extraction have no page, paragraph or table cutoff by default. Local configuration can still impose limits.
+
+### PDF memory
+
+Aida separately selects short passages from the extracted pages for future conversations. She shows what she saved with page numbers and can select none. These appear as unverified document claims in **Memory**. As with other beliefs, ranking and archival affect recall.
 
 The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off PDF passage selection. Ordinary chat history and session summaries still apply. Use `:forget-doc filename.pdf` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
 

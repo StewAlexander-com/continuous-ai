@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -54,11 +55,14 @@ class PDF(unittest.TestCase):
         s.start()
         return s
 
-    def test_upload_paging_memory_and_reload(self):
+    def test_upload_full_review_memory_and_reload(self):
         app = local_ui.App(dict(max_attach_mb=7, pdf_max_pages=5, pdf_ocr_enabled=False,
                                 chat_options=dict(num_ctx=3000)))
         app.session = self.s
         self.s._pdf_choice = Mock(return_value="[2]")
+        self.s.chat_options = {"num_ctx": 3000}
+        self.s._review_section = Mock(side_effect=lambda messages:
+            "An observatory recorded 731 transits." if FACT in messages[-1]["content"] else "Annex.")
         server, url = local_ui.make_server(app)
         self.addCleanup(server.server_close)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -69,26 +73,32 @@ class PDF(unittest.TestCase):
         self.assertGreater(len(payload), 6*2**20)
         headers = {"Origin":origin, "X-Aida":key}
         with httpx.Client(base_url=origin, trust_env=False, timeout=30) as client:
-            self.assertEqual(client.post("/pdf", content=meta).status_code, 403)
-            for body in (meta, meta + bytes(app.pdf_limit+1)):
-                self.assertEqual(client.post("/pdf", headers=headers, content=body).status_code, 413)
-            response = client.post("/pdf", headers=headers, content=payload)
-            lines = [json.loads(x) for x in response.iter_lines()]
-            self.assertIn("progress", lines[0])
-            reply = lines[-1]["data"]["text"]
+            self.assertEqual(client.post("/document", content=meta).status_code, 403)
+            for body in (meta, meta + bytes(app.document_limit+1)):
+                self.assertEqual(client.post("/document", headers=headers, content=body).status_code, 413)
+            response = client.post("/document", headers=headers, content=payload)
+            self.assertEqual(response.status_code, 202)
+            job = response.json()["data"]
+            deadline = time.monotonic()+15
+            while not job["done"]:
+                self.assertLess(time.monotonic(), deadline)
+                job = client.post("/api", headers=headers, json={
+                    "action":"review-status", "id":job["id"]}).json()["data"]
+            self.assertNotIn("error",job)
+            reply = job["answer"]["text"]
             self.assertIn("Checked 5 of 6 pages", reply)
             self.assertIn("1 without readable text", reply)
             self.assertIn("Saved (p. 4)", reply)
-            self.assertIn(":more", reply)
+            self.assertNotIn(":more", reply)
+            self.assertIn("extracted characters", reply)
             prompt = self.s._pdf_choice.call_args.args[0][-1]["content"]
             self.assertIn(FACT, prompt)
             self.assertNotIn("Dana", prompt)
             self.assertNotIn("Unseen", prompt)
-            self.assertNotIn(FACT, self.s._messages[1]["content"].split("[Runtime PDF")[0])
-            while app.pdf_cursor:
-                app.call(dict(action="chat", text=":more"))
+            self.assertIn("An observatory recorded 731 transits.", self.s._messages[1]["content"])
             self.s._pdf_choice.assert_called_once()
-            self.assertIn(FACT, self.s._messages[-2]["content"])
+            self.assertGreater(self.s._review_section.call_count,1)
+            self.assertEqual(len(self.s._messages),3)
         saved = storage.load_latest()
         self.assertFalse(saved.persona.facts)
         belief, = saved.beliefs.beliefs
@@ -159,9 +169,9 @@ class PDF(unittest.TestCase):
         turn, submit = seedling._compose_staged_turn(state, "Explain this")
         self.assertTrue(submit)
         self.s._pdf_choice = Mock(return_value="[2]")
-        self.s.chat(turn, **seedling._pdf_review_args(state))
+        self.s.chat(turn, **seedling._document_review_args(state))
         self.assertEqual(storage.load_latest().beliefs.beliefs[0].text, FACT)
-        self.assertFalse(seedling._pdf_review_args(state))
+        self.assertFalse(seedling._document_review_args(state))
         (self.root / "another.pdf").write_bytes(raw)
         pdfs = []
         filereader.load_path(str(self.root / "*.pdf"), pdf_options=dict(pdf_ocr_enabled=False), pdfs=pdfs)

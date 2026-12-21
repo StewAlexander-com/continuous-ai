@@ -8,7 +8,7 @@ const source=fs.readFileSync(path.join(__dirname,"app.js"),"utf8");
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 
 async function page(store,hash="",mode="ok"){
-  const calls=[],elements=new Map();
+  const calls=[],elements=new Map(),created=[];
   const element=()=>({value:"",textContent:"",files:[],append(){},replaceChildren(){},
     remove(){},setAttribute(){},click(){this.onclick?.()}});
   const get=id=>{
@@ -16,29 +16,33 @@ async function page(store,hash="",mode="ok"){
     return elements.get(id);
   };
   const location={hash};
-  const ctx={location,Blob,TextDecoderStream,window:{addEventListener(){}},history:{replaceState(_,__,url){
+  const ctx={location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
-    getElementById:get,createElement:element,
+    getElementById:get,createElement:tag=>{const el=element();created.push([tag,el]);return el},
     querySelectorAll:s=>s.includes("#send")?[get("send"),get("voice")]:[]
   },sessionStorage:{
     getItem:k=>store.get(k),setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)
   },fetch:async (url,opts)=>{
-    if(url==="/pdf"){
-      calls.push(["pdf",opts.headers["X-Aida"],opts.body]);
-      return new Response('{"progress":"Reviewing"}\n{"data":{"text":"Saved","enabled":false}}\n');
+    if(url==="/document"){
+      calls.push(["document",opts.headers["X-Aida"],opts.body]);
+      if(mode==="reviewing")return new Response(JSON.stringify({data:{
+        id:"test",stage:"Reading text",completed:4,total:10,unit:"characters",elapsed:65,cancellable:true
+      }}));
+      return new Response(JSON.stringify({data:{id:"test",done:true,answer:{text:"Saved",enabled:false}}}));
     }
     const action=JSON.parse(opts.body).action;
     calls.push([action,opts.headers["X-Aida"]]);
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
-    const data=action==="doctor"?{models:[],pdf_limit:7*2**20,chat:"local",review:"local",active_session:mode==="active"}:
+    const data=action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
+      action==="doctor"?{models:[],document_limit:7*2**20,chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
   }};
   vm.runInNewContext(source,ctx);
   await turn();
-  return {calls,get,location,online(){mode="ok"},async send(){
+  return {calls,get,created,location,online(){mode="ok"},async send(){
     get("question").value="Synthetic draft";
     get("composer").onsubmit({preventDefault(){}});
     await turn();
@@ -101,16 +105,30 @@ test("PDF uses raw upload and server size limit, keeping the draft on rejection"
   for(const size of [0,limit+1]){
     p.get("document").files=[file(size)];
     await p.send();
-    assert.match(p.get("notice").textContent,/PDF up to 7 MB/);
+    assert.match(p.get("notice").textContent,/document up to 7 MB/);
     assert.equal(p.get("question").value,"Synthetic draft");
     assert.equal(p.calls.length,2);
   }
   p.get("document").files=[file(limit)];
   await p.send();
-  assert.deepEqual(p.calls[2].slice(0,2),["pdf","fixture"]);
+  assert.deepEqual(p.calls[2].slice(0,2),["document","fixture"]);
   const blob=p.calls[2][2];
   const line=await blob.slice(0,blob.size-limit).text();
   assert.equal(JSON.parse(line).filename,"Atlas.PDF");
   assert.equal(line.at(-1),"\n");
+  assert.equal(p.get("question").value,"");
+});
+
+test("a CSV review shows real progress and polls without uploading again",async()=>{
+  const p=await page(new Map(),"#fixture","reviewing");
+  p.get("document").files=[Object.assign(new Blob(["a,b"]),{name:"data.csv"})];
+  await p.send();
+  const meter=p.created.find(([tag])=>tag==="progress")[1];
+  assert.equal(meter.max,10);
+  assert.equal(meter.value,4);
+  assert.ok(p.created.some(([,el])=>el.textContent==="40%"));
+  assert.ok(p.created.some(([,el])=>el.textContent.includes("1m 05s elapsed")));
+  await turn();
+  assert.deepEqual(p.calls.map(([action])=>action),["doctor","voice","document","review-status"]);
   assert.equal(p.get("question").value,"");
 });
