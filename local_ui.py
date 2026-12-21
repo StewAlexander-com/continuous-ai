@@ -8,6 +8,7 @@ import time
 import os
 from pathlib import Path
 import secrets
+from socketserver import TCPServer
 import tempfile
 import threading
 import webbrowser
@@ -282,6 +283,15 @@ class App:
         raise ValueError("Unknown operation")
 
 
+class _LoopbackServer(ThreadingHTTPServer):
+    def server_bind(self):
+        # HTTPServer resolves the bound address via socket.getfqdn(). Aida
+        # already knows its numeric loopback address, and a resolver timeout
+        # here blocks every browser launch before the first request.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 def make_server(app):
     key = secrets.token_urlsafe(32)
     class Handler(BaseHTTPRequestHandler):
@@ -385,7 +395,7 @@ def make_server(app):
                 self.reply(400,{"error":str(e)[:250]})
             except Exception as e:
                 self.reply(500,{"error":"Operation did not finish ("+type(e).__name__+"). Check System or start Ollama."})
-    server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
+    server=_LoopbackServer(("127.0.0.1",0),Handler)
     host="127.0.0.1:"+str(server.server_port)
     return server,"http://"+host+"/#"+key
 
