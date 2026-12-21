@@ -144,8 +144,9 @@ class Models(unittest.TestCase):
             self.assertIs(active, self.app.session)
             active.end.assert_not_called()
             save.assert_not_called()
+            save.side_effect = lambda *args, on_saved: on_saved()
             self.app.call(dict(action="models", confirmed=True, **pair))
-            save.assert_called_once_with("new","new")
+            save.assert_called_once_with("new", "new", on_saved=self.app.finish)
             active.end.assert_called_once()
             self.assertEqual(self.app.cfg["model_name"], "new")
 

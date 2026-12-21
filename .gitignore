@@ -64,3 +64,5 @@ config.local.yaml
 
 # Private staging area for verified upgrades
 .aida-upgrade-*/
+.aida-models.lock
+.aida-models-*/

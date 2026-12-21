@@ -78,23 +78,56 @@ def diagnostics(cfg):
     return report
 
 
-def save_models(chat, review, path=BASE):
+def save_models(chat, review, path=BASE, *, on_saved=None):
+    """Prepare both writes before ending chat, including a byte-exact fallback."""
     import tempfile
-    current = effective(path=path)
-    local = localconfig.local_path(path)
-    data = yaml.safe_load(local.read_text(encoding="utf-8")) if local.exists() else {}
-    previous = [current["model_name"], current["base_model"]]
-    data = dict(data or {}, model_name=chat, base_model=review)
-    if previous != [chat, review]:
-        data["previous_models"] = previous
-    with tempfile.NamedTemporaryFile(mode="w", dir=local.parent, delete=False,
-                                    encoding="utf-8") as tmp:
-        tmp.write(localconfig.HEADER + "\n" + yaml.safe_dump(data, sort_keys=False))
-    try:
-        os.replace(tmp.name, local)
-    finally:
-        Path(tmp.name).unlink(missing_ok=True)
-    print("Saved chat and review models in config.local.yaml")
+    from upgrade import _lock, _write
+    from contextlib import ExitStack
+
+    with ExitStack() as locks:
+        _lock(locks, path.parent / ".aida-models.lock")
+        current = effective(path=path)
+        local = localconfig.local_path(path)
+        if local.is_symlink():
+            raise ValueError("Check the local settings link before changing models.")
+        original = local.read_bytes() if local.exists() else None
+        data = yaml.safe_load(original) if original else {}
+        previous = [current["model_name"], current["base_model"]]
+        data = dict(data or {}, model_name=chat, base_model=review)
+        if previous != [chat, review]:
+            data["previous_models"] = previous
+        body = (localconfig.HEADER + "\n" + yaml.safe_dump(data, sort_keys=False)).encode()
+        tmp = Path(tempfile.mkdtemp(dir=local.parent, prefix=".aida-models-"))
+        retain = False
+        try:
+            pending, backup = tmp / "settings", tmp / "original"
+            _write(pending, body)
+            if original is not None and on_saved:
+                _write(backup, original)
+            if (local.read_bytes() if local.exists() else None) != original:
+                raise ValueError("Settings changed. Recheck the models before saving.")
+            os.replace(pending, local)
+            if on_saved:
+                try:
+                    on_saved()
+                except BaseException:
+                    try:
+                        if local.read_bytes() != body:
+                            raise OSError("Settings changed concurrently")
+                        if original is None:
+                            local.unlink()
+                        else:
+                            os.replace(backup, local)
+                    except OSError as exc:
+                        retain = original is not None
+                        hint = f"Original settings are in {tmp.name}/original." if retain else "There was no prior override."
+                        raise ValueError(f"Could not roll back the model change. {hint} "
+                                         "Check config.local.yaml before restarting.") from exc
+                    raise
+        finally:
+            if not retain:
+                shutil.rmtree(tmp, ignore_errors=True)
+        return data.get("previous_models")
 
 
 def prepare(cfg, choose=False):
@@ -166,6 +199,8 @@ def main(argv):
             raise ValueError("Use setup --upgrade [old folder] or upgrade [old folder].")
         folder = args.upgrade if args.upgrade is not None else next(iter(rest[1:]), None)
         return run(ROOT, folder, args.dry_run)
+    from upgrade import check_ready
+    check_ready(ROOT)
     if args.profile:
         from memory_service import profile_path
         selected = profile_path(args.profile)
@@ -220,5 +255,7 @@ def main(argv):
 if __name__ == "__main__":
     try:
         sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit("Cancelled.")
     except (ValueError, OSError, EOFError, subprocess.CalledProcessError) as exc:
         sys.exit(str(exc) or "Setup cancelled.")

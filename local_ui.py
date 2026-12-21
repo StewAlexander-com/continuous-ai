@@ -217,10 +217,8 @@ class App:
             chat, review = model_setup.require_pair(self.cfg, body)
             if self.session and body.get("confirmed") is not True:
                 raise ValueError("End the current conversation before changing models.")
-            self.finish()
-            bootstrap.save_models(chat, review)
-            self.cfg.update(model_name=chat, base_model=review,
-                            previous_models=bootstrap.effective().get("previous_models"))
+            previous = bootstrap.save_models(chat, review, on_saved=self.finish)
+            self.cfg.update(model_name=chat, base_model=review, previous_models=previous)
             return self.call({"action": "doctor"})
         if action == "finish":
             self.finish()

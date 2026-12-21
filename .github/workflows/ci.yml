@@ -59,6 +59,9 @@ jobs:
       - name: Upgrade older profiles and switch local models
         run: python test_upgrades.py
 
+      - name: Upgrade fault injection and crash recovery
+        run: python -m unittest -v test_upgrade_hardening
+
       - name: Browser default, close and reopen, profile isolation and restart
         run: python test_browser_launcher.py
 

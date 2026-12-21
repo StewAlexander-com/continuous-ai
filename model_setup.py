@@ -65,10 +65,13 @@ class Download:
         self.state = dict(name=name, stage="Connecting to Ollama", completed=0, total=0, done=False)
 
     def run(self):
-        import ollama
         name = self.state["name"]
         error = ""
         try:
+            import ollama
+            if self.stop.is_set():
+                error = "Download stopped."
+                return
             for part in ollama.Client(timeout=120).pull(name, stream=True):
                 if self.stop.is_set():
                     error = "Download stopped. Ollama may keep partial files."

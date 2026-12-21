@@ -13,7 +13,17 @@ Follow [Upgrade Aida](../README.md#upgrade-aida). Always select a trusted instal
 - If you use a separate `SEEDLING_DB_PATH`, back it up and make a separate copy before starting the new version. Point the new launcher at the copy. The folder wizard stops when this environment variable is set.
 - For a Git checkout updated in place, back up the profile **before** updating, run ordinary setup again and press Enter to keep the models. Skip the copy wizard.
 - If you already installed dependencies in a clean destination, preview with `bash run.sh upgrade "/path/to/old Aida" --dry-run` or `.\Aida.cmd upgrade "C:\path to old Aida" --dry-run`. Remove `--dry-run` to confirm the copy.
-- Close both launchers during migration. Very old versions may lack profile locks. If a check fails, keep the old folder and retry with a fresh destination. The wizard refuses to merge existing profiles or follow linked files. If you return to the old version, open its original folder only. New changes stay in the new folder.
+- Close both launchers during migration. Very old versions may lack profile locks. The wizard refuses to merge existing profiles or follow linked files. If you return to the old version, open its original folder only. New changes stay in the new folder.
+
+### Recover an interrupted upgrade
+
+1. Keep the old folder. If the upgrade fails, check free space and folder permissions. Close both launchers and run **Upgrade Aida** again in the same new folder. A normal failure rolls back automatically.
+2. If the process stopped while moving files, Aida blocks normal startup. The next upgrade verifies the interrupted copy and moves it aside before offering another preview. A dry run leaves it in place. Recovery may need room for another full copy.
+3. If verification fails or someone edited the new files, preserve both folders and use a fresh download. Never remove `.aida-upgrade-pending` by hand. After confirming Memory and settings, you can remove the reported `.aida-upgrade-recovered-…` folder. It can contain private data and API keys.
+
+A failed model settings write leaves the conversation open. If ending the conversation fails, Aida attempts to restore the original settings. If the restore itself fails, check the message for the location of the saved original before restarting.
+
+For an offline check with dependencies installed, run `python -m unittest -v test_upgrades test_upgrade_hardening` in the project environment. The tests create temporary installations, interrupt child processes at each move and check recovery, including a second failure during rollback. They simulate storage errors and unavailable models. They do not simulate physical power loss or hardware failure.
 
 Model choices apply to the installation, including named profiles. Test a new tag before saving. The test checks that a model returns text, without evaluating answer quality. The previous pair can be loaded again while those models are installed. The wizard never deletes a model. A stopped download may leave partial data in Ollama.
 
