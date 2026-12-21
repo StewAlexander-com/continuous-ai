@@ -18,6 +18,8 @@ import signal
 import sys
 from pathlib import Path
 from datetime import datetime, timezone
+import time_context
+import article_dates
 
 from schemas import ContextState, CognitiveStyle, PersistentPriors, ThreadDelta, to_json
 import storage
@@ -52,7 +54,8 @@ def _format_context_injection(state: ContextState, query: str = "") -> str:
     # still reflect the true latest delta for transparency.
     durable = state.latest_durable_insight()
     latest = state.latest_delta()
-    last_insight = durable.insight_gained if durable else "No prior sessions."
+    last_insight = (durable.insight_gained + time_context.saved(durable.timestamp)
+                    if durable else "No prior sessions.")
     last_coherence = f"{latest.coherence_score:.2f}" if latest else "N/A"
     emergent_flag = "YES — review logs" if (latest and latest.emergent) else "No"
     persona_block = state.persona.render()
@@ -550,8 +553,9 @@ class MCM:
             return prompt
         pool = self._state.beliefs
         active = {b.id: b for b in pool.beliefs}
+        today = time_context.now().date()
         for key, original in self._restored_documents.items():
-            updated = pool.render_records([active[key]]) if key in active else ""
+            updated = pool.render_records([active[key]], today=today) if key in active else ""
             prompt = prompt.replace(original, updated, 1)
         return prompt
 
@@ -599,7 +603,9 @@ class MCM:
                 self._injected_belief_ids.append(b.id)
                 b.injected_count += 1
             lines.append(f"“{b.text}” ({b.basis or b.source}) " +
-                         self._state.beliefs.document_status(b))
+                         self._state.beliefs.document_status(b) + time_context.saved(b.formed_at))
+            if dates := article_dates.describe(b.source_profile, time_context.now().date()):
+                lines.append(dates)
             if note := b.document_note():
                 lines.append(note)
         return "\n".join(lines)

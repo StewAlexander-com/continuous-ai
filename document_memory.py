@@ -37,6 +37,7 @@ class Source:
     partial: bool = False
     ocr: bool = False
     notice: str = ""
+    date_metadata: tuple[tuple[str, str], ...] = ()
 
 
 def _csv_rows(text, delimiter=","):

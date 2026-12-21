@@ -32,6 +32,14 @@ You should not have to explain the same preferences every time you start a conve
 
 Aida saves information for later conversations without retraining the model. Model training is available as a separate advanced feature.
 
+### How Aida uses time
+
+Ask “How long since my last message?” or “When did you save those two memories?” Aida uses the computer’s local clock for dates and compares elapsed time across time zones and daylight saving changes. She can use “yesterday” in conversation and a calendar date for a source or deadline. Ask for either format or both.
+
+The two most recent chat exchanges are timed in memory. At session end Aida saves the final user message and reply times with the local session record. Older sessions may have only an end time. A memory’s save time can differ from the time of the event it describes.
+
+For articles, Aida looks for labeled publication and update dates near the beginning of the text, including pasted articles, and selected HTML metadata. These are source claims. Ambiguous numeric dates, missing labels and conflicting dates can leave the timing uncertain. Uploading an article does not make it current.
+
 ### See a real session<a name="mutualism--the-third-option"></a>
 
 <details>

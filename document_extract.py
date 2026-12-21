@@ -26,7 +26,7 @@ def check_archive(path):
             raise ValueError("Encrypted documents must be unlocked before review.")
 
 
-def reader(path, ext, progress):
+def reader(path, ext, progress, dates=None):
     if ext == ".numbers":
         return iwork_reader.numbers(path, progress), "Numbers cell values. Formulas are not recalculated."
     if ext in (".pages", ".key"):
@@ -43,7 +43,7 @@ def reader(path, ext, progress):
     if ext in formats.IMAGES:
         return publication.image_text(path, progress), "OCR text only. Diagrams and charts are not interpreted."
     if ext in (".html", ".htm"):
-        return publication.html_paragraphs(path.read_bytes()), "Local HTML text only. Linked content excluded."
+        return publication.html_paragraphs(path.read_bytes(), dates=dates), "Local HTML text only. Linked content excluded."
     if ext == ".epub":
         return publication.epub(path, progress), "EPUB reading order. Images excluded."
     if ext in (".eml", ".msg"):
@@ -81,7 +81,8 @@ def extract(path, progress, config):
         check_archive(path)
     if progress:
         progress("Reading " + ext[1:].upper() + " text")
-    rows, notice = reader(path, ext, progress)
+    dates = []
+    rows, notice = reader(path, ext, progress, dates)
     blocks = []
     size = 0
     missing = 0
@@ -102,7 +103,7 @@ def extract(path, progress, config):
     if missing:
         notice += f" {missing} frame(s) without recognizable text."
     return Source(path.name, blocks=tuple(blocks), partial=bool(missing) or ext in (".pages", ".key"),
-                  ocr=ext in formats.IMAGES, notice=notice)
+                  ocr=ext in formats.IMAGES, notice=notice, date_metadata=tuple(dates))
 
 
 def load(path, sources, progress, config):
