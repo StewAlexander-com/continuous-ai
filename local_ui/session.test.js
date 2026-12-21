@@ -7,9 +7,11 @@ const test=require("node:test");
 const source=fs.readFileSync(path.join(__dirname,"app.js"),"utf8");
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 
-async function page(store,hash="",mode="ok"){
+async function page(store,hash="",mode="ok",phone=false){
+  const events={};
   const calls=[],elements=new Map(),created=[];
   const element=()=>({value:"",textContent:"",files:[],children:[],
+    get firstChild(){return this.children[0]},
     append(...els){this.children.push(...els)},replaceChildren(...els){this.children=els},
     remove(){},setAttribute(k,v){this[k]=v},removeAttribute(k){delete this[k]},click(){this.onclick?.()}});
   const get=id=>{
@@ -19,9 +21,11 @@ async function page(store,hash="",mode="ok"){
   const location={hash};
   let release;
   get("thinking").hidden=true;
-  const ctx={Option:class{constructor(text,value){this.text=text;this.value=value}},confirm:()=>false,location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
+  const ctx={setInterval,clearInterval,Option:class{constructor(text,value){this.text=text;this.value=value}},confirm:()=>false,location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
+    documentElement:{hasAttribute:attr=>phone&&attr==="data-phone"},
+    querySelector:get,addEventListener:(key,fn)=>events[key]=fn,
     getElementById:get,createElement:tag=>{const el=element();created.push([tag,el]);return el},
     createElementNS:(namespaceURI,tag)=>{const el={...element(),namespaceURI};created.push([tag,el]);return el},
     querySelectorAll:s=>s.includes("#send")?[get("send"),get("voice")]:[]
@@ -40,7 +44,8 @@ async function page(store,hash="",mode="ok"){
     if(mode==="hold"&&action==="chat")await new Promise(resolve=>{release=resolve});
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
-    const data=action==="doctor"&&mode==="models"?
+    const data=phone&&action==="finish"?{quitting:true}:
+      action==="doctor"&&mode==="models"?
       {backend:"ollama",models:["small:latest","old","new"],chat:"new",review:"small",previous_models:["old","small"]}:
       action==="review-status"&&mode==="generating"&&calls.length===4?
         {id:"test",stage:"Waiting for model",completed:0,total:0,unit:"",elapsed:314,idle:35,cancellable:false}:
@@ -53,7 +58,7 @@ async function page(store,hash="",mode="ok"){
   }};
   vm.runInNewContext(source,ctx);
   await turn();
-  return {calls,get,created,location,release:()=>release(),render:ctx.render,online(){mode="ok"},async send(){
+  return {calls,get,created,location,events,release:()=>release(),render:ctx.render,online(){mode="ok"},async send(){
     get("question").value="Synthetic draft";
     get("composer").onsubmit({preventDefault(){}});
     await turn();
@@ -234,4 +239,22 @@ test("model selection and previous pair stay unsaved until confirmation",async()
   get("pullModel").click();
   await turn();
   assert.deepEqual(calls.map(c=>c[0]),["doctor","voice"]);
+});
+
+
+test("iPhone End session quits once, then a resumed icon reconnects without resending",async()=>{
+  const store=new Map();
+  const p=await page(store,"","active",true);
+  assert.equal(store.size,0);
+  assert.match(p.get("continuing").textContent,/still active/);
+  assert.ok(p.calls.every(([,key])=>key==="paired-iphone"));
+  await p.get("finish").onclick();
+  assert.equal(p.get("chat").hidden,true);
+  assert.match(p.get("notice").textContent,/quitting/);
+  assert.equal(p.get("reconnect").hidden,false);
+  p.events.visibilitychange();
+  await turn();
+  assert.equal(p.get("chat").hidden,false);
+  assert.equal(p.get("send").disabled,false);
+  assert.deepEqual(p.calls.map(([action])=>action),["doctor","voice","finish","doctor","voice"]);
 });

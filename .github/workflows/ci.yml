@@ -69,6 +69,15 @@ jobs:
       - name: Browser default, close and reopen, profile isolation and restart
         run: python test_browser_launcher.py
 
+      - name: iPhone pairing, chat permissions and intentional quit
+        run: python -m unittest -v test_aida_phone
+
+      - name: Check optional closed-lid policy without changing sleep settings
+        if: runner.os == 'macOS'
+        run: |
+          swiftc -O scripts/macos/AidaLid.swift -o "$RUNNER_TEMP/AidaLid"
+          "$RUNNER_TEMP/AidaLid" --test
+
       - name: Crash recovery, clean shutdown and native Dock app build
         if: runner.os != 'Windows' && matrix.python-version == '3.12'
         run: python -m unittest -v test_aida_watchdog
