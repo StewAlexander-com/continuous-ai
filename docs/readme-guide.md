@@ -15,9 +15,18 @@ On macOS and Linux, `bash run.sh` and `bash run.sh web` supervise the local chat
 
 ### Optional Mac launcher
 
-Run `bash run.sh dock` after setup on macOS 14 or later. If Swift is unavailable, install Apple's Command Line Tools with `xcode-select --install`. This builds `~/Applications/Aida.app` with the project's icon, pins it to your Dock and opens the installation's default profile. The Dock may briefly disappear while refreshing. Rebuild from the new folder after an upgrade. For custom profiles, use your regular terminal command.
+Run `bash run.sh dock` after setup on macOS 14 or later. If Swift is unavailable, install Apple's Command Line Tools with `xcode-select --install`. This builds `~/Applications/Aida.app` with the project's icon, pins it to your Dock and opens the installation's default profile. The Dock may briefly disappear while refreshing. The upgrade wizard rebuilds the existing app when it belongs to the selected folder. If the rebuild fails, quit Aida and repeat the Dock command in the new folder. For custom profiles, use your regular terminal command.
 
 The Dock app checks for local Ollama when configured for that backend. It can start an installed Ollama server on the default loopback port if the port is free. It only stops an Ollama process it started itself. For a custom server or port, use the terminal launcher.
+
+## Desktop shortcuts
+
+After setup, run the command in the Aida folder. No administrator access is needed.
+
+- **Windows** — Run `.\Aida.cmd shortcut` in PowerShell. Find **Aida** in Start and pin it to the taskbar if you like. Aida can refresh its own links and standard Aida shortcuts to `Aida.cmd` on the desktop, in Start or on the taskbar. Custom commands are left alone. If Windows keeps a stale pin, unpin it and pin the new Start shortcut.
+- **Linux** — Run `bash run.sh shortcut` to add **Aida** to your applications menu. Pin it from there. Aida leaves manually edited desktop entries alone.
+
+Setup and successful upgrades refresh matching shortcuts without adding pins. If an update fails, use the regular launcher in the new folder. The browser and terminal keep their own application icons. Aida’s ribbon identifies its shortcut and the local chat tab.
 
 ## Moving from an older folder
 

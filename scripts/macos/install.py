@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 
+BUNDLE_VERSION = "4"
 BUNDLE_ID = "com.stewalexander.aida.launcher"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -26,7 +27,7 @@ def build(stage, root):
     (contents / "MacOS").mkdir()
     info = dict(CFBundleIdentifier=BUNDLE_ID, CFBundleName="Aida", CFBundleDisplayName="Aida",
                 CFBundleExecutable="Aida", CFBundleIconFile="Aida.icns", CFBundlePackageType="APPL",
-                CFBundleVersion="3", CFBundleShortVersionString="1.1", LSMinimumSystemVersion="14.0",
+                CFBundleVersion=BUNDLE_VERSION, CFBundleShortVersionString="1.2", LSMinimumSystemVersion="14.0",
                 LSMultipleInstancesProhibited=True, NSHighResolutionCapable=True, AidaRoot=str(root))
     office = os.environ.get("AIDA_SOFFICE") or shutil.which("soffice")
     if office and os.path.isabs(office) and os.access(office, os.X_OK):
@@ -40,7 +41,7 @@ def build(stage, root):
             pixels = str(size * scale)
             suffix = "@2x" if scale == 2 else ""
             target = icons / f"icon_{size}x{size}{suffix}.png"
-            run("/usr/bin/sips", "-z", pixels, pixels, HERE / "launcher.png",
+            run("/usr/bin/sips", "-z", pixels, pixels, ROOT / "docs/assets/aida-ribbon.png",
                 "--out", target)
     run("/usr/bin/iconutil", "-c", "icns", "-o", resources / "Aida.icns", icons)
     run("/usr/bin/swiftc", "-target", platform.machine() + "-apple-macosx14.0",
@@ -98,6 +99,19 @@ def install(app, root):
             if not old.exists():
                 fallback.rmdir()
         shutil.rmtree(fallback, ignore_errors=True)
+
+
+def refresh_existing(app, source, target):
+    """Follow an upgraded installation without opening, pinning or claiming another app."""
+    if app.is_symlink() or not app.is_dir():
+        return
+    info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    if info.get("CFBundleIdentifier") != BUNDLE_ID or info.get("AidaRoot") != str(source):
+        return
+    if source == target and info.get("CFBundleVersion") == BUNDLE_VERSION:
+        return
+    install(app, target)
+    print("Updated the Aida Dock app for", target)
 
 
 def main():

@@ -329,11 +329,11 @@ def make_server(app):
         def reply(self,status,value,mime="application/json"):
             raw = value if isinstance(value,bytes) else json.dumps(value).encode()
             self.send_response(status)
-            self.send_header("Content-Type",mime+"; charset=utf-8")
+            self.send_header("Content-Type", mime if mime.startswith("image/") else mime+"; charset=utf-8")
             self.send_header("Cache-Control","no-store")
             self.send_header("Referrer-Policy","no-referrer")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+                             "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; media-src blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
             self.send_header("Content-Length",str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -341,6 +341,7 @@ def make_server(app):
         def do_GET(self):
             files={"/":("local_ui/index.html","text/html"),"/app.js":("local_ui/app.js","text/javascript"),
                    "/app.css":("local_ui/app.css","text/css"),
+                   "/favicon.ico":("docs/favicon.ico","image/x-icon"),
                    "/ribbon.js":("docs/assets/ribbon.js","text/javascript")}
             if self.headers.get("Host")!=host or self.path not in files:
                 return self.reply(404,{})

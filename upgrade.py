@@ -339,3 +339,4 @@ def run(target, source=None, dry_run=False):
                          "Check free space and permissions, close Aida and retry.") from exc
     print("Upgrade complete. Keep the old folder. Open Aida from the new one and check Memory.")
     print("To change or install a model, open System in Aida.")
+    return preview.source

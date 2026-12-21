@@ -53,6 +53,10 @@ jobs:
       - name: Offline runtime and persistence
         run: python test_gate_baseline.py --focused --output evidence/${{ runner.os == 'Linux' && 'Ubuntu' || runner.os }}-${{ matrix.python-version }}.json
 
+      - name: Launcher icons and shortcut migration
+        if: matrix.python-version == '3.12'
+        run: python test_launcher_icons.py
+
       - name: Native desktop and portable memory checks
         run: python test_desktop_paths.py
 

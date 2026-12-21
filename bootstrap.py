@@ -198,7 +198,11 @@ def main(argv):
                 (args.upgrade is not None and rest not in ([], ["setup"])) or len(rest) > 2):
             raise ValueError("Use setup --upgrade [old folder] or upgrade [old folder].")
         folder = args.upgrade if args.upgrade is not None else next(iter(rest[1:]), None)
-        return run(ROOT, folder, args.dry_run)
+        source = run(ROOT, folder, args.dry_run)
+        if source is not None:
+            from scripts.shortcuts import refresh
+            refresh(source, ROOT)
+        return
     from upgrade import check_ready
     check_ready(ROOT)
     if args.profile:
@@ -211,7 +215,7 @@ def main(argv):
         storage._DB_PATH = selected
     cmd = rest[0] if rest else "web"
     if cmd in ("help","--help","-h") and not args.dry_run:
-        print("Aida: web (default, opens or reopens your browser) | chat (terminal) | setup | upgrade [old folder] | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
+        print("Aida: web (default, opens or reopens your browser) | shortcut | chat (terminal) | setup | upgrade [old folder] | doctor | status | memory [list|why|provenance|recall|verify-recall|add|edit|forget|export|inspect|import] | snapshot | fresh")
         print("Use --profile NAME for a separate imported memory database. Run memory -h for options.")
         return
     if cmd in ("memory", "status", "snapshot", "forget") and not args.dry_run:
@@ -219,6 +223,11 @@ def main(argv):
             import memory_service
             return memory_service.cli(rest)
         return subprocess.call([sys.executable, "seedling.py", cmd])
+    if cmd == "shortcut" and not args.dry_run:
+        if args.profile or os.environ.get("SEEDLING_DB_PATH"):
+            raise ValueError("Shortcuts use the default profile. Run without a custom profile.")
+        from scripts.shortcuts import create
+        return create(ROOT)
     cfg = effective(args.model)
     if args.dry_run:
         print(cfg["inference_backend"], cfg["model_name"], cfg["base_model"])
@@ -228,7 +237,11 @@ def main(argv):
             print(key + ":", value)
         return
     if cmd == "setup":
-        return prepare(cfg, choose=True)
+        prepare(cfg, choose=True)
+        if not os.environ.get("SEEDLING_DB_PATH"):
+            from scripts.shortcuts import refresh
+            refresh(ROOT, ROOT)
+        return
     if cmd == "web":
         import local_ui
         return local_ui.serve(cfg)

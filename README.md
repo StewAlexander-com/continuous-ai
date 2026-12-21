@@ -65,7 +65,7 @@ This recording shows Aida saving a fact and recalling it after a restart, using 
 | Windows | `.\setup.ps1` in PowerShell | Double-click **Aida.cmd** in Explorer |
 | Linux | `bash setup.sh` | `bash run.sh` |
 
-Setup installs dependencies. Choose **1** for lightweight chat and review or **3** to use an installed model. Keep Ollama running for replies. For faster access, make a Finder alias or Windows shortcut to the launcher rather than moving the file.
+Setup installs dependencies. Choose **1** for lightweight chat and review or **3** to use an installed model. Keep Ollama running for replies. For an optional ribbon shortcut, run `.\Aida.cmd shortcut` in PowerShell on Windows or `bash run.sh shortcut` on Linux. Find **Aida** in Start or your applications menu and pin it if you like. [Desktop shortcut help](docs/readme-guide.md#desktop-shortcuts)
 
 If you started Aida in a terminal, keep that window open. Repeating the launch opens a new tab on the same running profile; it does not restore drafts or redraw the previous conversation. If the server stopped, the launcher starts it again. If your browser does not open, copy the private address from the original launcher window. Do not share it. On Mac, `bash run.sh` also works if Finder cannot start the file.
 
@@ -80,7 +80,7 @@ Check **Memory** to see what was saved. Use **End session** to finish your conve
 
 ### Aida in the Mac Dock
 
-After setup, run `bash run.sh dock` in your Aida folder to build, pin and open **Aida**. This optional step requires macOS 14 or later and Apple’s Command Line Tools. Click the icon again to reopen the running workspace. After moving or upgrading Aida, quit the app and repeat the command in the new folder.
+After setup, run `bash run.sh dock` in your Aida folder to build, pin and open **Aida**. This optional step requires macOS 14 or later and Apple’s Command Line Tools. Click the icon again to reopen the running workspace. The upgrade wizard refreshes the app if it points to the folder you selected. If you move Aida manually, quit the app and repeat the command in the new folder.
 
 If the chat server crashes, the Dock app and the standard Mac and Linux web launchers restart it and open a fresh tab. Saved memory stays on disk. Unsent text and unfinished turns can be lost. Use **Quit Aida** from the Dock or **Ctrl+C** in the terminal to stop recovery. [How recovery works](docs/readme-guide.md#automatic-crash-recovery)
 
@@ -88,7 +88,7 @@ If the chat server crashes, the Dock app and the standard Mac and Linux web laun
 
 ## Upgrade wizard
 
-1. **Stop Aida.** End your session, then press Ctrl+C in the launcher window. Keep your old folder as a backup.
+1. **Stop Aida.** End your session, then press Ctrl+C in the launcher window or choose **Quit Aida** in the Mac Dock. Keep your old folder as a backup.
 2. **[Download Aida with the wizard](https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip)** and extract the ZIP into a **new, separate folder**. Skip normal setup.
 3. **Start the wizard** from the new folder. Double-click **Upgrade Aida.command** on macOS or **Upgrade Aida.cmd** on Windows. On Linux, run `bash setup.sh --upgrade`.
 4. **Choose your old folder** by number or paste its path. Check the profiles and models, then type `y` and press Enter to copy.
