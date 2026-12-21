@@ -47,7 +47,7 @@ This recording shows Aida saving a fact and recalling it after a restart, using 
 
 ## Try Aida<a name="quickstart"></a><a name="platform-support"></a>
 
-Install **Python 3.11–3.13** and [Ollama](https://ollama.com/download), then start Ollama. Download and extract the [latest release](https://github.com/StewAlexander-com/continuous-ai/releases/latest) or clone this repository. Open a terminal in the project folder. If upgrading, close old sessions and [back up your profile](MEMORY_IDENTITY.md) first.
+Install **Python 3.11–3.13** and [Ollama](https://ollama.com/download), then start Ollama. Download and extract the [latest release](https://github.com/StewAlexander-com/continuous-ai/releases/latest) or clone this repository. Open a terminal in the project folder. Already use Aida? [Bring your existing memory and model settings along](#upgrade-aida) before running normal setup.
 
 | Platform | Set up once | Open or reopen every time |
 | --- | --- | --- |
@@ -67,6 +67,19 @@ Explain what a local AI model is.
 ```
 
 Check **Memory** to see what was saved. Use **End session** to finish your conversation, then Ctrl+C in the first launcher window to stop the server. Prefer terminal chat? Run `bash run.sh chat` or `.\Aida.cmd chat` after stopping the browser server.
+
+## Upgrade Aida
+
+1. End your conversation, stop the old launcher, and [back up the profile](MEMORY_IDENTITY.md). Extract the new ZIP into a **separate folder** next to the old one.
+2. In the new folder, double-click **Upgrade Aida.command** on macOS or **Upgrade Aida.cmd** on Windows. On Linux run `bash setup.sh --upgrade`, then `bash run.sh`. If the desktop launcher is unavailable, use `bash setup.sh --upgrade` on macOS or `.\setup.ps1 --upgrade` in PowerShell.
+3. Choose your old folder by number or paste its path. Review the profiles, file count and model names before confirming. The upgrade installs Python dependencies and checks the copied data. It leaves your old installation available and reuses the models you already have.
+4. Open **Memory** to verify your records. Use the regular launcher in the **new** folder from now on. See the [upgrade guide](docs/readme-guide.md#moving-from-an-older-folder) for custom installations and recovery.
+
+### Switch local AI models
+
+Open **System** and choose installed chat and review models. Use **Test selection** for a short sample reply without conversation history. **Save models** ends the current session and keeps saved memory. To switch back, choose **Load previous pair** and save.
+
+For a model you don’t have yet, expand **Download another Ollama model**, enter a new library tag and confirm the download. Progress is shown per layer. Downloading leaves your saved choices unchanged. For a compatible local server, load the model in that server and choose **Recheck** in Aida.
 
 <a name="commands"></a>
 

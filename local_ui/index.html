@@ -74,6 +74,30 @@
 <h2>Open a transfer</h2><input id="package" type="file" accept=".aida" aria-label="Memory transfer"><button id="inspect">Inspect file</button><pre hidden id="importText"></pre>
 <label>New profile name<input id="profile" placeholder="my-laptop"></label><button id="restore" disabled>Import into new profile</button></section>
 <section id="system" hidden><div class="bar"><p class="label">LOCAL DIAGNOSTICS</p><button id="refresh">Recheck</button></div>
-<h1>System &amp; models</h1><p id="health"></p><div class="grid"><label>Chat model<select id="chatmodel"></select></label><label>Review model<select id="reviewmodel"></select></label></div>
-<button class="primary" id="save">Save models</button><dl id="diag"></dl></section>
+<h1>System &amp; models</h1>
+<p id="health" role="status"></p>
+<div class="card modelPicker">
+<p class="label">LOCAL MODELS</p>
+<p id="currentPair"></p>
+<div class="grid">
+<label>Chat model<small>Writes your replies</small><select id="chatmodel"></select></label>
+<label>Review model<small>Reviews documents and checks replies</small><select id="reviewmodel"></select></label>
+</div>
+<div class="modelActions"><button id="sameModel">Use chat model for both</button><button id="previousModels" hidden>Load previous pair</button></div>
+<p id="previousPair" hidden></p>
+<p id="modelHint">Testing sends a short sample prompt without your chat or memories. Saving ends the current session and keeps your memories.</p>
+<div class="modelActions"><button id="testModels">Test selection</button><button class="primary" id="save">Save models</button></div>
+<p id="modelResult" role="status"></p>
+</div>
+<details class="card" id="ollamaDownload"><summary>Download another Ollama model</summary>
+<p>Choose a different tag to keep your current model. Downloads use the internet and can take several GB. Aida waits for you to save before switching.</p>
+<label>Ollama library tag<input id="newModel" placeholder="e.g. llama3.2:3b" maxlength="128" autocomplete="off" spellcheck="false"></label>
+<div class="modelActions"><button id="pullModel">Download model</button><button hidden id="stopPull">Stop download</button></div>
+<progress id="pullMeter" hidden aria-label="Current model layer"></progress><p id="pullStatus" role="status"></p>
+</details>
+<details class="card"><summary>Upgrade Aida and keep your memories</summary>
+<p>Get the <a href="https://github.com/StewAlexander-com/continuous-ai/releases/latest" target="_blank" rel="noopener noreferrer">latest release on GitHub</a>. Extract it into a new folder. End the session and stop both launchers.</p>
+<p>From the new folder, open <b>Upgrade Aida.command</b> on Mac or <b>Upgrade Aida.cmd</b> on Windows. On Linux run <code>bash setup.sh --upgrade</code>. Select the old folder, check the preview and confirm the copy. Keep the old folder as a backup.</p>
+</details>
+<details class="card"><summary>System details</summary><dl id="diag"></dl></details></section>
 </main></body></html>

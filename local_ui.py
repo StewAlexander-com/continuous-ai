@@ -14,6 +14,7 @@ import threading
 import webbrowser
 
 import bootstrap
+import model_setup
 import filereader
 import attachment_formats
 import document_review
@@ -86,6 +87,7 @@ class App:
         self.synth = threading.Lock()
         self.document_limit = filereader.max_attach_bytes(cfg.get("max_attach_mb"))
         self.review_job = None
+        self.download = None
 
     def voice_result(self, text, spoken=None, note=""):
         """Expose only an opaque handle to the last approved utterance."""
@@ -183,20 +185,41 @@ class App:
             from selection import browser_select
             return browser_select(body)
         if action == "doctor":
-            return dict(bootstrap.diagnostics(self.cfg), document_limit=self.document_limit, document_formats=_FORMATS,
+            info = bootstrap.diagnostics(self.cfg)
+            previous = self.cfg.get("previous_models")
+            if not (isinstance(previous, list) and len(previous) == 2
+                    and all(isinstance(m, str) for m in previous)):
+                previous = None
+            return dict(info, previous_models=previous,
+                        download=self.download.state if self.download else None,
+                        document_limit=self.document_limit, document_formats=_FORMATS,
                         review_id=self.review_job.id if self.review_job else None,
                         document_review_enabled=self.cfg.get("document_osmosis_enabled", True),
                         active_session=self.session is not None,
                         selection_preview=os.getenv("AIDA_SELECTION_PREVIEW") == "1",
                         shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
+        if action == "model-test":
+            return model_setup.test_pair(self.cfg, body)
+        if action == "model-download":
+            if self.download and not self.download.state["done"]:
+                raise ValueError("Another model download is running.")
+            job = model_setup.Download(model_setup.download_name(self.cfg, body))
+            threading.Thread(target=job.run, daemon=True, name="model-download").start()
+            self.download = job
+            return job.state
+        if action in ("download-status", "download-stop"):
+            if not self.download or body.get("name") != self.download.state["name"]:
+                raise ValueError("Download unavailable. Recheck installed models.")
+            if action == "download-stop":
+                self.download.stop.set()
+            return self.download.state
         if action == "models":
-            names = bootstrap.installed(self.cfg)
-            if any(m not in names for m in (body["chat"],body["review"])):
-                raise ValueError("Choose installed models.")
-            self.finish()
-            bootstrap.save_models(body["chat"],body["review"])
-            self.cfg.update(model_name=body["chat"],base_model=body["review"])
-            return bootstrap.diagnostics(self.cfg)
+            chat, review = model_setup.require_pair(self.cfg, body)
+            if self.session and body.get("confirmed") is not True:
+                raise ValueError("End the current conversation before changing models.")
+            previous = bootstrap.save_models(chat, review, on_saved=self.finish)
+            self.cfg.update(model_name=chat, base_model=review, previous_models=previous)
+            return self.call({"action": "doctor"})
         if action == "finish":
             self.finish()
             return self.state()
@@ -379,7 +402,7 @@ def make_server(app):
                     if not job or body.get("id") != job.id:
                         raise ValueError("This review is no longer available.")
                     return self.reply(200, {"data":job.status(cancel=action == "review-stop")})
-                if action == "doctor" or (action == "voice" and body.get("command") == "status"):
+                if action in ("doctor", "download-status", "download-stop") or (action == "voice" and body.get("command") == "status"):
                     return self.reply(200, {"data":app.call(body)})
                 # Rendering runs separately so Stop, mute and text remain responsive.
                 if body.get("action") == "audio":

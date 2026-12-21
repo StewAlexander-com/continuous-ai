@@ -17,7 +17,7 @@ async function page(store,hash="",mode="ok"){
     return elements.get(id);
   };
   const location={hash};
-  const ctx={location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
+  const ctx={Option:class{constructor(text,value){this.text=text;this.value=value}},confirm:()=>false,location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
     getElementById:get,createElement:tag=>{const el=element();created.push([tag,el]);return el},
@@ -37,7 +37,9 @@ async function page(store,hash="",mode="ok"){
     calls.push([action,opts.headers["X-Aida"]]);
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
-    const data=action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
+    const data=action==="doctor"&&mode==="models"?
+      {backend:"ollama",models:["small:latest","old","new"],chat:"new",review:"small",previous_models:["old","small"]}:
+      action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
       action==="doctor"?{models:[],document_limit:7*2**20,document_review_enabled:true,chat:"local",review:"local",active_session:mode==="active"}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
@@ -162,4 +164,23 @@ test("document memory draws the agreement interval only with feedback",async()=>
   const rect=p.created.find(([tag])=>tag==="rect")[1];
   assert.deepEqual([rect.x,rect.width],[9,82]);
   assert.ok(p.created.some(([,e])=>e.textContent.includes("9–91% agreement range")));
+});
+
+test("model selection and previous pair stay unsaved until confirmation",async()=>{
+  const {calls,get}=await page(new Map(),"#models","models");
+  assert.equal(get("chatmodel").value,"new");
+  assert.equal(get("reviewmodel").value,"small:latest");
+  assert.equal(get("save").disabled,true);
+  get("sameModel").click();
+  assert.equal(get("reviewmodel").value,"new");
+  get("previousModels").click();
+  assert.equal(get("chatmodel").value,"old");
+  assert.equal(get("reviewmodel").value,"small:latest");
+  assert.equal(get("save").disabled,false);
+  get("save").click();
+  await turn();
+  get("newModel").value="another:3b";
+  get("pullModel").click();
+  await turn();
+  assert.deepEqual(calls.map(c=>c[0]),["doctor","voice"]);
 });

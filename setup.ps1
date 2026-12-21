@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
 if ($args -contains "--dry-run") {
-    & .\.venv\Scripts\python.exe bootstrap.py setup --dry-run
+    & .\.venv\Scripts\python.exe bootstrap.py setup @args
     exit $LASTEXITCODE
 }
 $found = $false

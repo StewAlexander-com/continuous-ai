@@ -410,31 +410,122 @@ $("exportReview").onclick=()=>{
   const url=URL.createObjectURL(new Blob([JSON.stringify({profile,policy,version,events},null,2)],{type:"application/json"}));
   const a=node("a","");a.href=url;a.download="aida-shadow-receipts.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),3000);
 };
+let modelState, trackingDownload=null;
+function installedName(name){
+  const names=modelState.models;
+  if(names.includes(name))return name;
+  return names.includes(name+":latest")?name+":latest":"";
+}
+function selectedPair(){
+  return {chat:$("chatmodel").value,review:$("reviewmodel").value};
+}
+function changedPair(){
+  const pair=selectedPair();
+  $("testModels").disabled=!pair.chat||!pair.review;
+  $("save").disabled=$("testModels").disabled||
+    (pair.chat===installedName(modelState.chat)&&pair.review===installedName(modelState.review));
+  $("sameModel").disabled=!pair.chat||pair.chat===pair.review;
+  $("modelResult").textContent="";
+}
+function populatePair(chat,review){
+  $("chatmodel").value=installedName(chat);
+  $("reviewmodel").value=installedName(review);
+  changedPair();
+}
 function system(d){
+  modelState=d;
   $("reviewTab").hidden=!d.shadow_review;
   $("selector").hidden=$("reviewHeading").hidden=!d.selection_preview;
   if(d.selection_preview)$("reviewLabel").textContent="PHASE C · READ-ONLY SELECTION";
   $("model").textContent=d.chat+" · "+d.backend;
+  $("currentPair").textContent="Chat · "+d.chat+"    /    Review · "+d.review;
   $("health").textContent=d.status;$("diag").replaceChildren();
   for(const [k,v] of Object.entries(d)){
-    if(["models","status","shadow_review","selection_preview"].includes(k))continue;
+    if(["models","status","shadow_review","selection_preview","previous_models","download","document_formats"].includes(k))continue;
     const text=k==="readers"?Object.entries(v).map(([r,ok])=>r+": "+(ok?"ready":"unavailable")).join(" · "):Array.isArray(v)?v.join("\n"):String(v);
     $("diag").append(node("dt",k.replaceAll("_"," ")),node("dd",text));
   }
   for(const role of ["chat","review"]){
     const select=$(role+"model");
     select.replaceChildren(...d.models.map(m=>new Option(m,m)));
-    select.value=d.models.includes(d[role])?d[role]:d[role]+":latest";
+    if(d.models.length&&!installedName(d[role]))select.append(new Option("Choose an installed model",""));
+    select.onchange=changedPair;
   }
-  $("save").disabled=!d.models.length;
+  populatePair(d.chat,d.review);
+  const previous=d.previous_models;
+  $("previousPair").hidden=$("previousModels").hidden=!previous;
+  if(previous){
+    const ready=previous.every(installedName);
+    $("previousPair").textContent="Previous · "+previous.join(" / ")+(ready?"":" · Install missing models to switch back.");
+    $("previousModels").disabled=!ready;
+    $("previousModels").onclick=()=>populatePair(...previous);
+  }
+  $("ollamaDownload").hidden=d.backend!=="ollama";
+  if(d.download&&!d.download.done)watchDownload(d.download);
 }
+$("sameModel").onclick=()=>populatePair($("chatmodel").value,$("chatmodel").value);
+$("testModels").onclick=()=>task(async()=>{
+  const pair=selectedPair();
+  $("modelResult").textContent="Loading the selection and checking for a reply…";
+  try{
+    const message=await api("model-test",pair);
+    if(pair.chat===$("chatmodel").value&&pair.review===$("reviewmodel").value)
+      $("modelResult").textContent=message;
+  }catch(e){$("modelResult").textContent=e.message}
+});
+async function watchDownload(job){
+  if(trackingDownload)return;
+  trackingDownload=job.name;
+  const meter=$("pullMeter"),status=$("pullStatus");
+  $("ollamaDownload").open=true;
+  $("pullModel").disabled=$("newModel").disabled=true;
+  $("stopPull").disabled=false;
+  $("stopPull").hidden=meter.hidden=false;
+  $("stopPull").onclick=async()=>{
+    try{
+      await api("download-stop",{name:job.name});
+      $("stopPull").disabled=true;
+    }catch(e){notice(e.message)}
+  };
+  try{
+    while(!job.done){
+      let detail="";
+      if(job.total){
+        meter.max=job.total;meter.value=job.completed;
+        detail=" · "+Math.floor(100*job.completed/job.total)+"% of this layer";
+      }else meter.removeAttribute("value");
+      status.textContent=$("stopPull").disabled?"Waiting for Ollama to stop…":job.name+" · "+job.stage+detail;
+      await new Promise(resolve=>setTimeout(resolve,650));
+      job=await api("download-status",{name:job.name});
+    }
+    if(job.error)throw Error(job.error);
+    const pair=selectedPair();
+    system(await api("doctor"));
+    if(!installedName(job.name))throw Error("Ollama finished. Recheck the list of local models.");
+    populatePair(job.name,pair.review||job.name);
+    status.textContent=job.name+" downloaded. Test the selection above, then save to switch.";
+    $("newModel").value="";
+  }catch(e){status.textContent=e.message}
+  finally{
+    meter.hidden=$("stopPull").hidden=true;
+    $("pullModel").disabled=$("newModel").disabled=false;
+    trackingDownload=null;
+  }
+}
+$("pullModel").onclick=()=>task(async()=>{
+  const name=$("newModel").value.trim();
+  if(!name)throw Error("Enter the model tag to download.");
+  if(!confirm("Download "+name+" from the Ollama library? This uses the internet and may require several GB. Your current models stay selected until you save."))return;
+  const job=await api("model-download",{name,confirmed:true});
+  watchDownload(job);
+});
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>task(async()=>{
   const tab=b.dataset.tab;
   if(tab!=="chat")stopAudio(true);
+  if(tab==="system")system(await api("doctor"));
   document.querySelectorAll("section").forEach(s=>s.hidden=s.id!==tab);
   document.querySelectorAll("nav button").forEach(n=>n.dataset.tab===tab?n.setAttribute("aria-current","page"):n.removeAttribute("aria-current"));
   if(tab==="memory"||tab==="transfer")render(await api("state"));
-  if(tab==="system")system(await api("doctor"));
   if(tab==="review")await shadow();
   if(tab!=="transfer")$("key").value="";
 }));
@@ -598,7 +689,9 @@ $("newfact").onsubmit=e=>{e.preventDefault();task(async()=>{render(await api("ad
 $("refresh").onclick=()=>task(async()=>system(await api("doctor")));
 $("save").onclick=()=>task(async()=>{
  if(!$("chatmodel").value||!$("reviewmodel").value)throw Error("Choose both models.");
- system(await api("models",{chat:$("chatmodel").value,review:$("reviewmodel").value}));resetChat();notice("Models saved. Your next conversation uses these settings.");
+ const pair=selectedPair();
+ if(!confirm("Use "+pair.chat+" for chat and "+pair.review+" for review? Saving ends any open conversation. Your memories are kept."))return;
+ system(await api("models",{...pair,confirmed:true}));resetChat();notice("Models saved. Your next conversation uses these settings.");
 });
 const selection=()=>({ids:Array.from(document.querySelectorAll("#choices input:checked"),e=>e.value),revision:state.revision});
 $("preview").onclick=()=>task(async()=>{
