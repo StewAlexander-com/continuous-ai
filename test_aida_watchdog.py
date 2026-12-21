@@ -139,6 +139,44 @@ bootstrap.main(sys.argv[1:])
         with filelock.FileLock(self.env["SEEDLING_DB_PATH"]+".lock", timeout=0):
             pass
 
+    def test_phone_finish_exits_watchdog_and_allows_relaunch(self):
+        # Both HTTP listeners and the watchdog are real. Substitute a local
+        # transport for the paired phone, isolated from the user's tailnet.
+        import httpx
+        import filelock
+        ready = self.root / "ports"
+        (self.root / "bootstrap.py").write_text(f"""
+import sys, threading
+from unittest.mock import Mock
+sys.path.insert(0, {str(ROOT)!r})
+import aida_phone, local_ui
+def start(app, folder, make):
+    gate = Mock(address=("127.0.0.1",0))
+    gate.allow.return_value = True
+    app.session = Mock()
+    app.session.end.side_effect = lambda: open("saved","a").write("s")
+    server, url = make(app, phone=gate)
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    with open("ports","a") as f:
+        print(url, file=f)
+    return threading.Event()
+aida_phone.start = start
+local_ui.serve(dict(model_name="test",inference_backend="test"))
+""")
+        for n in (1,2):
+            self.launch(sys.executable, WATCH, "web")
+            wait_for(lambda:ready.exists() and len(ready.read_text().splitlines()) == n)
+            url = ready.read_text().splitlines()[-1].rstrip("/")
+            with httpx.Client(base_url=url,trust_env=False,
+                              headers={"Origin":url,"X-Aida":"paired-iphone"}) as client:
+                self.assertEqual(client.post("/api",json={"action":"doctor"}).status_code,200)
+                self.assertTrue(client.post("/api",json={"action":"finish"}).json()["data"]["quitting"])
+            self.assertEqual(self.proc.wait(timeout=12),0)
+            self.assertEqual((self.root/"saved").read_text(),"s"*n)
+            self.assertEqual(len(ready.read_text().splitlines()),n)
+            with filelock.FileLock(self.env["SEEDLING_DB_PATH"]+".lock", timeout=0):
+                pass
+
     def test_quit_during_backoff(self):
         (self.root / "bootstrap.py").write_text("open('started','a').write('x')\nraise SystemExit(9)")
         self.launch(sys.executable, WATCH, "web")

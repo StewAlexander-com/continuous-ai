@@ -84,6 +84,10 @@ After setup, run `bash run.sh dock` in your Aida folder to build, pin and open *
 
 If the chat server crashes, the Dock app and the standard Mac and Linux web launchers restart it and open a fresh tab. Saved memory stays on disk. Unsent text and unfinished turns can be lost. Use **Quit Aida** from the Dock or **Ctrl+C** in the terminal to stop recovery. [How recovery works](docs/readme-guide.md#automatic-crash-recovery)
 
+### Use Aida from an iPhone
+
+[Pair an iPhone over Tailscale](docs/iphone.md) to open the Mac’s chat from a Home Screen icon. The phone address stays the same when Aida restarts. **End session** on the phone saves the conversation and quits Aida on the Mac. Click the Dock icon to start again. Phone access, launch at login and closed-lid operation are separate options, all off by default.
+
 <a name="upgrade-aida"></a>
 
 ## Upgrade wizard
