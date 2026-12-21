@@ -83,10 +83,11 @@ class DocumentMemory(unittest.TestCase):
         self.assertTrue(self.s.llm.chat.call_args.kwargs["stream"])
         stages = [(s["stage"], s["completed"]) for s in seen]
         self.assertIn(("Waiting for model", 0), stages)
-        self.assertEqual(stages[-6:], [("Model working", 1), ("Model working", 2),
+        self.assertEqual(stages[-7:], [("Model working", 1), ("Model working", 2),
                                        ("Writing reply", 5), ("Writing reply", 10),
-                                       ("Checking reply", 0), ("Finalizing reply", 0)])
-        self.assertTrue(all(not s["cancellable"] and not s["total"] for s in seen[-6:]))
+                                       ("Checking reply", 0), ("Checking quotations", 0),
+                                       ("Finalizing reply", 0)])
+        self.assertTrue(all(not s["cancellable"] and not s["total"] for s in seen[-7:]))
         self.assertNotIn("private", json.dumps(seen))
         self.assertNotIn("draft text", json.dumps(seen))
         self.assertNotIn("draft text", reply)

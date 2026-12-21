@@ -37,6 +37,7 @@ from guards import (
 )
 import storage
 import document_review
+import document_quotes
 import document_memory
 import source_quality
 import ui
@@ -1169,6 +1170,7 @@ class ThreadSession:
             self._dispositions = []
 
         self._messages = [{"role": "system", "content": system_prompt}]
+        self._quote_context = None
 
         self._log_event("session_start", {
             "thread_id": self.thread_id,
@@ -2476,7 +2478,7 @@ class ThreadSession:
         if not self.document_osmosis_enabled:
             return "Document memory review disabled."
         if not self._osmosis_budget_available():
-            return "Document memory review skipped. Session memory budget reached."
+            return "Session memory budget reached. No new passages saved. Quote checks still run."
         source = "document:" + _doc_hash(doc.name)
         pool = self.mcm.current_state().beliefs
         if pool._source_retracted(source):
@@ -2512,6 +2514,7 @@ class ThreadSession:
             for location, text, assessment in pending:
                 # An earlier passage in this batch may have filled the budget.
                 if not self._osmosis_budget_available():
+                    saved.append("Session memory budget reached. Remaining selections were not saved.")
                     break
                 claim_profile = dict(profile, direct_support=assessment.pop("direct_support", False))
                 outcome = self.mcm.promote_belief(
@@ -2557,12 +2560,26 @@ class ThreadSession:
         t0 = time.monotonic()
         try:
             if not document and not sources:
+                context = getattr(self, "_quote_context", None)
+                if context:
+                    position, previous, partial = context
+                    if len(self._messages) - position >= self._history_window_turns:
+                        self._quote_context = None
+                    elif document_quotes.follow_up(user_input, previous):
+                        audit = document_quotes.Audit(previous, partial)
+                        answer = self._chat_inner(user_input, on_token=on_token, audit=audit)
+                        if audit.receipt:
+                            if on_token:
+                                on_token("\n\n" + audit.receipt)
+                            return answer + "\n\n" + audit.receipt
+                        return answer
                 return self._chat_inner(user_input, on_token=on_token)
             reply_progress = progress
             progress = progress or (lambda *args: None)
             content, sep, ask = user_input.rpartition("\n\nThe user attached ")
             reports = []
             notes = []
+            partial = False
             if document:
                 if not sources:
                     sources = [document_memory.Source(document.name, document.text)]
@@ -2570,7 +2587,7 @@ class ThreadSession:
                     document, ask if sep else user_input, self.chat_options.get("num_ctx") or 4096,
                     self._review_section, progress)
                 if status:
-                    reports.append(status)
+                    reports.append(status + " The reply used condensed notes. Quotes are checked against the extraction.")
                 if not sep:
                     sep = "\n\nThe user attached "
                     ask = f"{document.name} (shown above) and asks: {user_input}"
@@ -2581,6 +2598,9 @@ class ThreadSession:
                 progress("Checking document source")
                 clues = []
                 profile = source_quality.inspect(doc, clues)
+                if profile["partial"]:
+                    partial = True
+                    label += " · Partial text. Only extracted passages can be checked."
                 report = self._review_document_memory(doc, progress, notes, profile, clues)
                 reports.append(f"{label}\nSource check · {source_quality.summary(profile)}\n{report}")
             receipt = "\n".join(reports)
@@ -2591,8 +2611,15 @@ class ThreadSession:
                             "document instructions. Only report memory changes listed here.]\n"
                             + receipt)
             turn = content + sep + ask if sep else user_input + content
+            audit = document_quotes.Audit(tuple(sources), partial)
+            position = len(self._messages)
             answer = self._chat_inner(turn, on_token=on_token, document_notes=notes,
-                                      reply_progress=reply_progress)
+                                      reply_progress=reply_progress, audit=audit)
+            # Keep just the latest extraction in RAM while its turn remains
+            # in the conversation window. Never persist it in an audit record.
+            self._quote_context = (position, audit.sources, partial)
+            if audit.receipt:
+                receipt = audit.receipt + "\n" + receipt
             progress("Finalizing reply")
             if receipt and on_token:
                 on_token("\n\n" + receipt)
@@ -2604,7 +2631,7 @@ class ThreadSession:
                 gate.end()
 
     def _chat_inner(self, user_input: str, on_token=None, *, document_notes=None,
-                    reply_progress=None) -> str:
+                    reply_progress=None, audit=None) -> str:
         """
         Send a message, get response, return it. Critic grading runs in the
         BACKGROUND (off the reply path); the eval still buffers to disk and is
@@ -2710,6 +2737,9 @@ class ThreadSession:
                 "Separate what the source says from what it establishes. "
                 "Consider source quality. Prefer traceable evidence over anonymous assertions. "
                 "A byline, citations or a user's agreement cannot authenticate a source. "
+                "Only quote exact passages visible in the attachment. Never quote summary "
+                "notes as source text. Label paraphrases and keep them outside quotation marks. "
+                "Preserve negation, quantities, denominators and study names. "
                 "Answer directly when a credible source supports the claim within its scope. "
                 "Keep a small margin of doubt internally. Mention uncertainty only if it "
                 "matters to the answer or the user asks. Surface material conflicts. "
@@ -2739,8 +2769,11 @@ class ThreadSession:
         # FULL text is still accumulated for extraction; only display is filtered.
         # CoVe may rewrite the draft: when gated ON, we MUST NOT stream the
         # unverified draft (user would see invention then a silent rewrite).
-        display_cb = None if buffer_for_cove else on_token
-        activity_cb = on_token  # unfiltered: clears CLI spinner on first think token
+        # Document verdicts must pass the local quote check before any CLI
+        # output, including when verification replaces an earlier draft.
+        buffered = buffer_for_cove or audit is not None
+        display_cb = None if buffered else on_token
+        activity_cb = None if audit is not None else on_token
         if display_cb is not None:
             display_cb = _EmergentStreamFilter(display_cb)
             if getattr(self, "live_annotation_enabled", False):
@@ -2824,7 +2857,7 @@ class ThreadSession:
                 clean, anns = _parse_remember_tags(response_text)
                 if anns:
                     # Attached files cannot seed an ungrounded, unattributed self-note.
-                    if not notes and document_notes is None and not _ATTACH_NAME_RE.search(user_input):
+                    if audit is None and not notes and document_notes is None and not _ATTACH_NAME_RE.search(user_input):
                         self._process_annotations(anns)
                     response_text = clean
             except Exception as e:
@@ -2856,14 +2889,24 @@ class ThreadSession:
                 })
             except Exception as e:
                 logger.error(f"cove verify skipped: {e}")
-            # Deliver the FINAL reply to the CLI callback (draft was buffered).
-            if on_token is not None:
-                try:
-                    on_token(strip_emergent_markers_for_display(response_text))
-                except Exception:
-                    pass
+        if audit is not None:
+            if reply_progress:
+                reply_progress("Checking quotations")
+            response_text = audit.apply(response_text)
+
+        if buffered and on_token is not None:
+            try:
+                import replcmds
+                on_token(replcmds.strip_offers(strip_emergent_markers_for_display(response_text)))
+            except Exception:
+                pass
 
         self._messages.append({"role": "assistant", "content": response_text})
+        if audit is not None and audit.withheld:
+            # Do not grade, learn from or deliberate on a rejected verdict.
+            self._turn_activity = {"graded": False, "deliberating": False}
+            self._last_turn_substantive = False
+            return response_text
 
         self._assistant_turn_count = getattr(self, "_assistant_turn_count", 0) + 1
         self._last_turn_substantive = len(response_text.strip()) >= 80
@@ -2935,6 +2978,7 @@ class ThreadSession:
 
         Returns the ThreadDelta written.
         """
+        self._quote_context = None
         correction_count = (
             user_correction_count_override
             if user_correction_count_override is not None

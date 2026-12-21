@@ -153,6 +153,12 @@ To record your own view, send **I confirm** or **I dispute** followed by the exa
 
 The default `osmosis_promotion_budget` allows two new items per session across automatic memory channels. Set `document_osmosis_enabled` to `false` to turn off passage selection. Ordinary chat history and session summaries still apply. Remove credentials and private data before sharing files. Use `:forget-doc filename.ext` in terminal chat with the same profile to withdraw document beliefs. This groups files by name and leaves the transcript intact.
 
+### Checking quotations
+
+**Quote check** compares direct quotations in a review with the original extracted text before displaying the reply. It also runs on explicit document follow-ups while the latest attachment remains in the conversation window. Matching runs locally, tolerates layout differences and labels approximate OCR matches. A match confirms wording only. Aida can still misinterpret a real quote, miss a quotation or give an incorrect paraphrase.
+
+If a quotation fails to match, Aida withholds the draft and its verdict. **Quote not found in source** means you should check the original passage, especially when extraction was incomplete. **Partial text** flags missing material. **Condensed notes** means Aida summarized sections for her reply. The checker still searches the available extraction. **Session memory budget reached** limits which passages can be saved for later.
+
 ### Considering the source
 
 Each review includes a local source check. Aida looks for a byline or publisher, methods, references and draft or withdrawal notices near the start and end of the extracted text. She also flags incomplete extraction and PDF OCR. These checks can miss details. Aida can use the available clues to question a source’s expertise, incentives or sampling method. A claimed identity or an official-looking layout cannot authenticate a publisher.

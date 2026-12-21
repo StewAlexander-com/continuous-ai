@@ -273,6 +273,7 @@ def _dispatch_colon_command(
         from session import _doc_hash as _dh
         h = arg.lower() if _re.fullmatch(r"[0-9a-f]{8}", arg.lower()) else _dh(arg)
         moved = session.mcm.quarantine_source(f"document:{h}")
+        session._quote_context = None
         if moved:
             print(ui.dim(f"  Quarantined {len(moved)} belief(s) from "
                          f"document:{h} (source withdrawn; independent evidence can earn a new record):"))
