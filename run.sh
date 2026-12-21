@@ -61,6 +61,12 @@ if [ ! -x "$PY" ]; then
   err "No venv at $PY. Run: bash setup.sh"
   exit 1
 fi
+if [[ $# == 1 && "${1:-}" == dock ]]; then
+  exec "$PY" -B scripts/macos/install.py
+fi
+if [[ $# == 0 || ( $# == 1 && "${1:-}" == web ) ]]; then
+  exec "$PY" -B scripts/aida_watchdog.py web
+fi
 if [ "${FWD_ARGS[0]:-chat}" != "health" ] || [[ " $* " == *" --dry-run "* ]]; then
   exec "$PY" bootstrap.py "$@"
 fi

@@ -4,6 +4,21 @@
 
 Aida opens in your local browser, not on a hosted chat website. Repeat the [same launcher](../README.md#try-aida) whenever you close the tab. For terminal chat use `bash run.sh chat` or `.\Aida.cmd chat`.
 
+## Automatic crash recovery
+
+On macOS and Linux, `bash run.sh` and `bash run.sh web` supervise the local chat server. The standard Mac **Aida.command** uses the installed Dock app when it belongs to the same folder. Commands with extra options, terminal chat, setup, upgrades and memory administration run once.
+
+- If the server crashes, the launcher retries after 1, 2, 4 and 8 seconds. A minute of stable operation resets the retry count. If the failures continue, run `bash run.sh web` in the installation folder to see the errors.
+- A recovered server opens a new private browser address. Close the old tab. A reset cannot restore unsent text, unfinished work or the previous live chat. **End session** finishes a conversation and leaves the server available.
+- **Quit Aida** in the Dock menu or press **Ctrl+C** in the launcher terminal to stop. Closing a tab leaves the workspace running. After restarting your computer, launch Aida again. There is no login service.
+- The watchdog handles process exits. A server that is still running but unresponsive may need a manual restart.
+
+### Optional Mac launcher
+
+Run `bash run.sh dock` after setup on macOS 14 or later. If Swift is unavailable, install Apple's Command Line Tools with `xcode-select --install`. This builds `~/Applications/Aida.app` with the project's icon, pins it to your Dock and opens the installation's default profile. The Dock may briefly disappear while refreshing. Rebuild from the new folder after an upgrade. For custom profiles, use your regular terminal command.
+
+The Dock app checks for local Ollama when configured for that backend. It can start an installed Ollama server on the default loopback port if the port is free. It only stops an Ollama process it started itself. For a custom server or port, use the terminal launcher.
+
 ## Moving from an older folder
 
 Follow [Upgrade Aida](../README.md#upgrade-aida). Always select a trusted installation. The preview shows what Aida will copy. Personal settings can contain local API keys, and logs can contain private conversations.
