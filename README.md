@@ -11,7 +11,7 @@ You should not have to explain the same preferences every time you start a conve
 
 **Aida** is the assistant. **Continuous-AI** is the project that provides its memory, reply checks, and chat interface.
 
-[See how it works](#a-conversation-that-can-continue) · [Try it](#try-aida) · [Privacy](#what-stays-on-your-computer) · [Evidence](#what-the-tests-show) · [Website](https://www.honest-aida.ai/)
+[See how it works](#a-conversation-that-can-continue) · [Try it](#try-aida) · [Upgrade wizard](#upgrade-wizard) · [Privacy](#what-stays-on-your-computer) · [Evidence](#what-the-tests-show) · [Website](https://www.honest-aida.ai/)
 
 **Open or reopen Aida** after [one-time setup](#try-aida): double-click **Aida.command** on Mac or **Aida.cmd** on Windows. On Linux run **`bash run.sh`**. Closed the browser tab? Use the same launcher again, not a bookmark to the temporary address.
 
@@ -47,7 +47,9 @@ This recording shows Aida saving a fact and recalling it after a restart, using 
 
 ## Try Aida<a name="quickstart"></a><a name="platform-support"></a>
 
-Install **Python 3.11–3.13** and [Ollama](https://ollama.com/download), then start Ollama. Download and extract the [latest release](https://github.com/StewAlexander-com/continuous-ai/releases/latest) or clone this repository. Open a terminal in the project folder. Already use Aida? [Bring your existing memory and model settings along](#upgrade-aida) before running normal setup.
+**Already use Aida?** Start with the [upgrade wizard](#upgrade-wizard) to keep your memories and settings.
+
+**New to Aida?** Install **Python 3.11–3.13** and [Ollama](https://ollama.com/download), then start Ollama. Download and extract the [latest release](https://github.com/StewAlexander-com/continuous-ai/releases/latest) or clone this repository. Open a terminal in the project folder.
 
 | Platform | Set up once | Open or reopen every time |
 | --- | --- | --- |
@@ -68,12 +70,17 @@ Explain what a local AI model is.
 
 Check **Memory** to see what was saved. Use **End session** to finish your conversation, then Ctrl+C in the first launcher window to stop the server. Prefer terminal chat? Run `bash run.sh chat` or `.\Aida.cmd chat` after stopping the browser server.
 
-## Upgrade Aida
+<a name="upgrade-aida"></a>
 
-1. End your conversation, stop the old launcher, and [back up the profile](MEMORY_IDENTITY.md). Extract the new ZIP into a **separate folder** next to the old one.
-2. In the new folder, double-click **Upgrade Aida.command** on macOS or **Upgrade Aida.cmd** on Windows. On Linux run `bash setup.sh --upgrade`, then `bash run.sh`. If the desktop launcher is unavailable, use `bash setup.sh --upgrade` on macOS or `.\setup.ps1 --upgrade` in PowerShell.
-3. Choose your old folder by number or paste its path. Review the profiles, file count and model names before confirming. The upgrade installs Python dependencies and checks the copied data. It leaves your old installation available and reuses the models you already have.
-4. Open **Memory** to verify your records. Use the regular launcher in the **new** folder from now on. See the [upgrade guide](docs/readme-guide.md#moving-from-an-older-folder) for custom installations and recovery.
+## Upgrade wizard
+
+1. **Stop Aida.** End your session, then press Ctrl+C in the launcher window. Keep your old folder as a backup.
+2. **[Download Aida with the wizard](https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip)** and extract the ZIP into a **new, separate folder**. Skip normal setup.
+3. **Start the wizard** from the new folder. Double-click **Upgrade Aida.command** on macOS or **Upgrade Aida.cmd** on Windows. On Linux, run `bash setup.sh --upgrade`.
+4. **Choose your old folder** by number or paste its path. Check the profiles and models, then type `y` and press Enter to copy.
+5. **Check Memory** when Aida opens. On Linux, run `bash run.sh` first. From now on, use the regular launcher in the new folder.
+
+If double-clicking fails, run `bash setup.sh --upgrade` on macOS or `.\setup.ps1 --upgrade` in PowerShell. If interrupted, rerun the wizard in the same new folder. See [recovery and custom installations](docs/readme-guide.md#moving-from-an-older-folder).
 
 ### Switch local AI models
 
