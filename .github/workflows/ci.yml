@@ -65,6 +65,10 @@ jobs:
       - name: Browser default, close and reopen, profile isolation and restart
         run: python test_browser_launcher.py
 
+      - name: Crash recovery, clean shutdown and native Dock app build
+        if: runner.os != 'Windows' && matrix.python-version == '3.12'
+        run: python -m unittest -v test_aida_watchdog
+
       - name: Full document review, progress and cancellation
         run: python test_document_review.py
 

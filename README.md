@@ -53,13 +53,13 @@ This recording shows Aida saving a fact and recalling it after a restart, using 
 
 | Platform | Set up once | Open or reopen every time |
 | --- | --- | --- |
-| macOS | `bash setup.sh` | Double-click **Aida.command** in Finder |
+| macOS | `bash setup.sh` | Double-click **Aida.command** or use the [Dock app](#aida-in-the-mac-dock) |
 | Windows | `.\setup.ps1` in PowerShell | Double-click **Aida.cmd** in Explorer |
 | Linux | `bash setup.sh` | `bash run.sh` |
 
 Setup installs dependencies. Choose **1** for lightweight chat and review or **3** to use an installed model. Keep Ollama running for replies. For faster access, make a Finder alias or Windows shortcut to the launcher rather than moving the file.
 
-Keep the first launcher window open. Repeating the launch opens a new tab on the same running profile; it does not restore drafts or redraw the previous conversation. If the server stopped, the launcher starts it again. If your browser does not open, copy the private address from the original launcher window. Do not share it. On Mac, `bash run.sh` also works if Finder cannot start the file.
+If you started Aida in a terminal, keep that window open. Repeating the launch opens a new tab on the same running profile; it does not restore drafts or redraw the previous conversation. If the server stopped, the launcher starts it again. If your browser does not open, copy the private address from the original launcher window. Do not share it. On Mac, `bash run.sh` also works if Finder cannot start the file.
 
 When chat opens, try these one line at a time:
 
@@ -69,6 +69,12 @@ Explain what a local AI model is.
 ```
 
 Check **Memory** to see what was saved. Use **End session** to finish your conversation, then Ctrl+C in the first launcher window to stop the server. Prefer terminal chat? Run `bash run.sh chat` or `.\Aida.cmd chat` after stopping the browser server.
+
+### Aida in the Mac Dock
+
+After setup, run `bash run.sh dock` in your Aida folder to build, pin and open **Aida**. This optional step requires macOS 14 or later and Apple’s Command Line Tools. Click the icon again to reopen the running workspace. After moving or upgrading Aida, quit the app and repeat the command in the new folder.
+
+If the chat server crashes, the Dock app and the standard Mac and Linux web launchers restart it and open a fresh tab. Saved memory stays on disk. Unsent text and unfinished turns can be lost. Use **Quit Aida** from the Dock or **Ctrl+C** in the terminal to stop recovery. [How recovery works](docs/readme-guide.md#automatic-crash-recovery)
 
 <a name="upgrade-aida"></a>
 
