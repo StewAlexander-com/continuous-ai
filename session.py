@@ -2711,9 +2711,10 @@ class ThreadSession:
                 "matters to the answer or the user asks. Surface material conflicts. "
                 "Repetition or model agreement alone cannot verify a claim.\n"
                 + "\n".join(notes)
-                + ("\nEnd of Aida's private assessments. Never attribute these notes "
-                   "to the author. Ground statements about the document in the "
-                   "attachment below. Label your own conclusions separately.\n"
+                + ("\nEnd of Aida's private assessments. These are your own thoughts. "
+                   "Never attribute them to the user or author. Ground statements "
+                   "about the document in the attachment below. A test only supports "
+                   "what it actually measured. State your conclusions in first person.\n"
                    if document_notes is not None else "")
                 + "\n\nUser question\n" + user_input))]
         buffer_for_cove = False
