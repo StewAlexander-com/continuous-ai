@@ -2563,7 +2563,7 @@ class ThreadSession:
                 if not sources:
                     sources = [document_memory.Source(document.name, document.text)]
                 content, status = document_review.review(
-                    document, ask, self.chat_options.get("num_ctx") or 4096,
+                    document, ask if sep else user_input, self.chat_options.get("num_ctx") or 4096,
                     self._review_section, progress)
                 if status:
                     reports.append(status)

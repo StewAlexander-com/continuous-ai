@@ -43,6 +43,39 @@ class Review(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"no notes"):
             review.review(review.Document("large.txt","x"*6000), "why?",4096,fn,Mock())
 
+    def test_pdf_letter_spacing_and_side_by_side_columns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)/"columns.pdf"
+            heading = "NO TOOL? USE THE BUILT-IN VIEW"
+            command = "demo -c -n 1 --color=always"
+            with fitz.open() as doc:
+                page = doc.new_page()
+                page.insert_text((30, 45), heading)
+                # PDF character spacing, without literal spaces inside words.
+                xref = page.get_contents()[-1]
+                stream = doc.xref_stream(xref)
+                doc.update_stream(xref, stream.replace(b"BT", b"BT 2.3 Tc"))
+                page.insert_text((30, 65), command)
+                page.insert_text((360, 45), "Other column")
+                page.insert_text((360, 65), "A B C D E")
+                self.assertIn("N O", page.get_text("text"))
+                doc.save(path)
+            sources = []
+            ok, _, text = filereader.load_file(str(path), sources=sources)
+            self.assertTrue(ok)
+            self.assertFalse(sources[0].ocr)
+            for body in (text, sources[0].pages[0]):
+                self.assertIn(heading + "\n" + command, body)
+                self.assertIn("Other column\nA B C D E", body)
+
+    def test_short_technical_guide_with_typographic_punctuation_stays_verbatim(self):
+        text = "Audit · verified — " + "x"*6500
+        complete = Mock()
+        block, status = review.review(review.Document("guide.pdf", text), "Review?", 8192, complete, Mock())
+        self.assertIn(text, block)
+        self.assertEqual(status, "")
+        complete.assert_not_called()
+
     def test_default_extraction_reads_past_old_limits(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)/"book.pdf"

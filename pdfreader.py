@@ -11,6 +11,7 @@ plus ``pytesseract`` + ``Pillow`` (soft dependencies).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -92,9 +93,36 @@ def _ocr_page(page, fitz, *, scale: float) -> str:
         return ""
 
 
+# A run of separated capitals is a clue to typographic tracking. Never
+# collapse actual spaces in initials, command arguments or table values.
+_TRACKED = re.compile(r"\b(?:[A-Z] ){2,}[A-Z]")
+
+
+def _native_text(page, fitz) -> str:
+    # Layout sorting pads columns with spaces and can interleave unrelated
+    # lines. Follow the PDF's content stream, keeping each text line intact.
+    text = page.get_text("text", sort=False) or ""
+    if not _TRACKED.search(text):
+        return text.strip()
+
+    # Compare two native extractions. Some PDFs rely on inferred spaces
+    # between words, so suppress them only on strongly tracked headings.
+    flags = fitz.TEXTFLAGS_TEXT | fitz.TEXT_INHIBIT_SPACES
+    literal = page.get_text("text", sort=False, flags=flags) or ""
+    lines = text.split("\n")
+    candidates = literal.split("\n")
+    if len(lines) == len(candidates):
+        for i, (line, compact) in enumerate(zip(lines, candidates)):
+            if (line.isupper() and _TRACKED.search(line)
+                    and line.count(" ") - compact.count(" ") >= 3
+                    and line.replace(" ", "") == compact.replace(" ", "")):
+                lines[i] = compact
+    return "\n".join(lines).strip()
+
+
 def _page_body(page, fitz, *, opts: PdfOptions) -> tuple[str, str]:
     """Return (page_text, method_tag) where method_tag is text|ocr|image-only."""
-    native = (page.get_text("text", sort=True) or "").strip()
+    native = _native_text(page, fitz)
     if len(native) >= opts.min_chars_per_page:
         return native, "text"
     if opts.ocr_enabled and _ocr_runtime_ready():

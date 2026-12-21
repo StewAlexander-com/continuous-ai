@@ -101,6 +101,8 @@ class DocumentMemory(unittest.TestCase):
             self.assertIn("An observatory recorded 731 transits.", self.s._messages[1]["content"])
             self.s._document_choice.assert_called_once()
             self.assertGreater(self.s._review_section.call_count,1)
+            section_prompt = self.s._review_section.call_args_list[0].args[0][-1]["content"]
+            self.assertIn("Question: What is useful?", section_prompt)
             self.assertEqual(len(self.s._messages),3)
         saved = storage.load_latest()
         self.assertFalse(saved.persona.facts)
