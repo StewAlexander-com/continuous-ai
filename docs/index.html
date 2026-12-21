@@ -85,7 +85,7 @@ footer{gap:8px 18px}footer span{width:100%}.try{padding:22px}h2{font-size:33px}
 }
 @media(max-width:370px){nav{gap:10px;font-size:13px}.actions{gap:13px}.cta{padding-inline:12px}}
 @media(max-height:510px) and (orientation:landscape){header{padding:4px 0}.hero{padding:24px 0}.hero p{margin:12px 0;font-size:16px}small{margin-top:12px}canvas{max-width:340px;width:38%}section{padding:30px 0}}
-@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}canvas{animation:light 12s ease-in-out infinite alternate}@keyframes light{from{filter:brightness(.92)}to{filter:brightness(1.12)}}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 
 .platforms{margin:26px 0 20px}
 .platform{margin-bottom:10px;border:1px solid #394057;border-radius:14px;background:#131a30}
@@ -197,7 +197,7 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 <header><a class="brand" href="#home"><i class="mark"></i>Aida</a><nav><a href="#install">Install</a><a href="#explore">Explore</a><a href="#evidence">Evidence</a><a href="https://github.com/StewAlexander-com/continuous-ai">GitHub</a></nav></header>
 <main id="home">
 <section class="hero">
-<canvas aria-hidden="true"></canvas>
+<canvas data-ribbon="hero" aria-hidden="true"></canvas>
 <h1>Intelligent enough <span>to remember.</span> <em>Humble enough <span>to reconsider.</span></em></h1>
 <p>A personal AI that runs on your computer, remembers what matters, and remains open to correction.</p>
 <div class="actions"><a class="cta" href="#install">Install Aida <span>↓</span></a><a href="#explore">Explore Aida</a></div>
@@ -246,25 +246,6 @@ for(const b of document.querySelectorAll('.cmd button')){
  setTimeout(()=>b.textContent='Copy',1800)
  }
 }
-// A pair of interwoven ribbons, drawn once at high resolution.
-const canvas=document.querySelector('canvas'),c=canvas.getContext('2d');
-canvas.width=canvas.height=1200;c.translate(600,600);c.rotate(-.45);c.globalCompositeOperation='lighter';
-let seed=832;function rand(){seed=seed*16807%2147483647;return seed/2147483647}
-const tau=2*Math.PI;
-for(let i=0;i<530;i++){
- let a=rand()*tau,r=530*Math.sqrt(rand());c.fillStyle='rgba(252,209,163,'+rand()*.48+')';c.beginPath();c.arc(r*Math.cos(a),r*Math.sin(a),rand()*2.2,0,tau);c.fill()
-}
-for(let j=0;j<108;j++){
- let u=j/108,phase=u*tau,warm=j<54,rgb=warm?'253,168,79':'131,155,255';
- c.beginPath();
- for(let k=0;k<=420;k++){
- let t=tau*k/420,r=330+85*Math.cos(3*t+phase)+40*Math.cos(2*t-phase);
- let x=r*Math.cos(t)+57*Math.cos(phase+t),y=r*Math.sin(t)+98*Math.sin(phase-2*t);
- c.lineTo(x,y);
- if(rand()<.003){
- let g=c.createRadialGradient(x,y,0,x,y,24);g.addColorStop(0,'#fff');g.addColorStop(.1,'rgba('+rgb+',.85)');g.addColorStop(.22,'rgba('+rgb+',.24)');g.addColorStop(1,'transparent');c.fillStyle=g;c.fillRect(x-24,y-24,48,48)
- }
- }
- c.strokeStyle='rgba('+rgb+','+(.14+.21*rand())+')';c.lineWidth=1.25;c.stroke()
-}
-</script></body></html>
+</script>
+<script src="assets/ribbon.js"></script>
+</body></html>
