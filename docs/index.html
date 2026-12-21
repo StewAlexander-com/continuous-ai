@@ -87,21 +87,23 @@ footer{gap:8px 18px}footer span{width:100%}.try{padding:22px}h2{font-size:33px}
 @media(max-height:510px) and (orientation:landscape){header{padding:4px 0}.hero{padding:24px 0}.hero p{margin:12px 0;font-size:16px}small{margin-top:12px}canvas{max-width:340px;width:38%}section{padding:30px 0}}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 
+#upgrade-wizard>p,#upgrade-wizard>details{margin-inline:20px}
+#upgrade-wizard>details>summary{font-size:16px}
 #upgrade-wizard article p+p{margin-top:14px}
-#upgrade-wizard .cmd{flex-wrap:wrap;margin-bottom:0}
+#upgrade-wizard .cmd{margin-bottom:0}
 #upgrade-wizard strong{color:var(--ink)}
 .platforms{margin:26px 0 20px}
 .platform{margin-bottom:10px;border:1px solid #394057;border-radius:14px;background:#131a30}
 .platform[open]{border-color:#947b5a}
-.platform summary{justify-content:flex-start;padding:16px 22px;gap:16px;font-size:20px;font-weight:500;border-radius:14px}
-.platform summary:hover{background:#1b233b}
+.platform>summary{justify-content:flex-start;padding:16px 22px;gap:16px;font-size:20px;font-weight:500;border-radius:14px}
+.platform>summary:hover{background:#1b233b}
 .platform svg{width:24px;fill:none;stroke:var(--gold);stroke-width:1.45;stroke-linejoin:round;stroke-linecap:round}
-.platform summary:after{margin-left:auto}
+.platform>summary:after{margin-left:auto}
 .platform .steps{margin:0;padding:0 18px 18px;gap:14px}
 .platform article{min-width:0;padding:20px;background:#0d1427}
-.platform p{padding:0}
+.platform article p{padding:0}
 .platform .cmd{flex-wrap:wrap}
-@media(max-width:800px){.platform .steps{grid-template-columns:1fr;padding:0 10px 10px;gap:8px}.platform article{padding:16px}.platform summary{padding:14px 18px}}
+@media(max-width:800px){.platform .steps{grid-template-columns:1fr;padding:0 10px 10px;gap:8px}.platform article{padding:16px}.platform>summary{padding:14px 18px}}
 
 /* Desktop reading rhythm and restrained highlights */
 body{--dim:#c3c9dc;--gold:#f4d09b;--line:#33394e}
@@ -120,8 +122,8 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 .intro h2{margin-bottom:10px}
 .platform,.topic{background:linear-gradient(115deg,#161e35,#11172a);box-shadow:inset 0 1px #ffffff04}
 .platform[open],.topic:has(details[open]){border-color:#9a7f5b;background:linear-gradient(115deg,#1d233a,#141a30)}
-.platform[open] summary{color:var(--gold)}
-.platform summary:after{font-weight:300}
+.platform[open]>summary{color:var(--gold)}
+.platform>summary:after{font-weight:300}
 .platform svg{flex-shrink:0}
 .topic{padding-bottom:18px}
 .topic svg{width:42px;height:42px;margin-bottom:20px}
@@ -137,7 +139,7 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
  .intro{display:grid;grid-template-columns:1fr 1fr;align-items:baseline;gap:12px}
  .intro .label{grid-column:1/-1;margin:0}
  .intro h2{margin:0}.intro p{text-align:right}
- .platform summary{padding:19px 26px}
+ .platform>summary{padding:19px 26px}
  .try{padding:32px}
  .grid:not(.steps){gap:22px}
 }
@@ -155,7 +157,7 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
  .topic h3{font-size:clamp(25px,3.35vw,30px)}
  .platform .steps{grid-template-columns:1fr 1fr}
  .platform .steps article:last-child{grid-column:1/-1}
- .platform summary{padding:15px 20px}
+ .platform>summary{padding:15px 20px}
  #explore h2{max-width:24ch;text-wrap:pretty}
 }
 @media(min-width:641px) and (max-width:760px){
@@ -172,9 +174,9 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
  small{font-size:clamp(12px,3.3vw,14px);margin-top:16px}
  .actions{gap:21px;flex-wrap:wrap}
  .platforms{margin:20px 0 14px}
- .platform summary{font-size:18px;padding:14px 16px}
+ .platform>summary{font-size:18px;padding:14px 16px}
  .platform svg{width:22px}
- .platform summary:focus-visible{outline-offset:-3px}
+ .platform>summary:focus-visible{outline-offset:-3px}
  .platform article{border-radius:10px}
  section{padding:36px 0}
  .topic{display:grid;grid-template-columns:34px 1fr;align-items:center;gap:14px;padding:20px 19px 14px}
@@ -214,15 +216,8 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 <div class="grid steps"><article><span class="label">01 / Prepare</span><p>Install <a href="https://www.python.org/downloads/">Python 3.11–3.13</a> and <a href="https://ollama.com/download">Ollama</a>. Start Ollama and leave it running.</p><p style="margin-top:12px"><a href="https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip">Download Aida (ZIP)</a> and extract it. These steps use the current main branch.</p></article><article><span class="label">02 / Set up once</span><p>Open PowerShell in the extracted folder.</p><div class="cmd"><code>.\setup.ps1</code><button>Copy</button></div><p>Choose 1 for a lightweight model or 3 for one you already have.</p></article><article><span class="label">03 / Open Aida</span><div>Double-click <code>Aida.cmd</code> in File Explorer.</div><p style="margin-top:12px">Keep the launcher open while you chat in your browser. Repeat this step to reopen Aida.</p></article></div></details>
 <details name="platform" class="platform"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 4h20v16H2Z M6 9l3 3-3 3 M12 15h5"/></svg>Linux</summary>
 <div class="grid steps"><article><span class="label">01 / Prepare</span><p>Install <a href="https://www.python.org/downloads/">Python 3.11–3.13</a> and <a href="https://ollama.com/download">Ollama</a>. Start Ollama and leave it running.</p><p style="margin-top:12px"><a href="https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip">Download Aida (ZIP)</a> and extract it. These steps use the current main branch.</p></article><article><span class="label">02 / Set up once</span><p>Open a terminal in the extracted folder.</p><div class="cmd"><code>bash setup.sh</code><button>Copy</button></div><p>Choose 1 for a lightweight model or 3 for one you already have.</p></article><article><span class="label">03 / Open Aida</span><div>Run the following in the project folder. <div class="cmd"><code>bash run.sh</code><button>Copy</button></div></div><p style="margin-top:12px">Keep the launcher open while you chat in your browser. Repeat this step to reopen Aida.</p></article></div></details>
-</div>
-<details><summary>Having trouble starting Aida?</summary><p>If the browser stays closed, copy the private address from the first launcher window into your browser. Keep it private.</p>
-<p>After running the <a href="#upgrade-wizard">upgrade wizard</a>, open Aida from the new folder. Your shortcut may still point to the old one.</p>
-<p>For model choices and troubleshooting, see the <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md">setup guide</a>.</p></details>
-<div class="try"><span class="label">Your first conversation</span><q>Remember that I prefer short answers with one example.</q><p>Open Memory to check what Aida saved. Then say “Actually, give me two examples.” Check the entry again. Did it change the way you intended?</p></div>
-</section>
-<section id="upgrade-wizard" aria-labelledby="upgrade-title">
-<span class="label">Upgrade wizard</span>
-<h2 id="upgrade-title">Upgrade Aida and keep your memories.</h2>
+<details id="upgrade-wizard" name="platform" class="platform">
+<summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3 M6 9l6-6 6 6 M3 15v5h18v-5"/></svg>Upgrade wizard</summary>
 <p>The wizard copies your profiles and settings into a new folder. Your old folder stays available as a backup.</p>
 <div class="grid steps">
 <article>
@@ -252,6 +247,12 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 <details><summary>Using the Mac Dock, Git or a custom database?</summary>
 <p>To update the Mac Dock shortcut, quit Aida after checking Memory and run <code>bash run.sh dock</code> in the new folder.</p>
 <p>If you update a Git checkout in place or use <code>SEEDLING_DB_PATH</code>, skip the folder wizard. Follow the <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md#moving-from-an-older-folder">custom upgrade instructions</a>.</p></details>
+</details>
+</div>
+<details><summary>Having trouble starting Aida?</summary><p>If the browser stays closed, copy the private address from the first launcher window into your browser. Keep it private.</p>
+<p>After running the <a href="#upgrade-wizard">upgrade wizard</a>, open Aida from the new folder. Your shortcut may still point to the old one.</p>
+<p>For model choices and troubleshooting, see the <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md">setup guide</a>.</p></details>
+<div class="try"><span class="label">Your first conversation</span><q>Remember that I prefer short answers with one example.</q><p>Open Memory to check what Aida saved. Then say “Actually, give me two examples.” Check the entry again. Did it change the way you intended?</p></div>
 </section>
 <section id="explore"><span class="label">Explore Aida</span><h2>What happens between conversations?</h2>
 <div class="grid"><article class="topic"><svg aria-hidden="true" viewBox="0 0 48 48"><ellipse cx="24" cy="16" rx="18" ry="9"/><ellipse cx="24" cy="24" rx="18" ry="9"/><ellipse cx="24" cy="32" rx="18" ry="9"/></svg><h3>Memory</h3><p>Keep the context that matters. Aida can carry facts and preferences into your next conversation.</p><details><summary>Inspect a memory</summary><p>Open Memory and choose Source &amp; identity. Compare the original source with the latest correction. Tell Aida what needs to change. If several facts match, select the right one from the list. <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/corrigibility.md">How corrections work</a></p></details></article>
@@ -273,8 +274,22 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 </main><footer><span>Created by <a href="https://www.stewalexander.com/">Stewart Alexander</a></span><a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/LICENSE">MIT License</a><a href="https://github.com/StewAlexander-com/continuous-ai/issues">Report an issue</a></footer>
 <script>
 const legacy={upgrade:'upgrade-wizard','upgrade-aida':'upgrade-wizard',start:'install',together:'explore',results:'evidence',deep:'evidence',get:'install',mutualism:'explore'};
-function redirectAnchor(){const id=legacy[location.hash.slice(1)];if(typeof id==='string') location.replace('#'+id)}
+const wizard=document.getElementById('upgrade-wizard');
+function openWizard(){wizard.open=true}
+// Expand before scrolling, even when the URL already has the wizard fragment.
+for(const link of document.querySelectorAll('a[href="#upgrade-wizard"]')){
+ link.addEventListener('click',openWizard);
+}
+function redirectAnchor(){
+ const id=legacy[location.hash.slice(1)];
+ if(typeof id==='string') location.replace('#'+id);
+ if(location.hash==='#upgrade-wizard') openWizard();
+}
 window.addEventListener('hashchange',redirectAnchor);redirectAnchor();
+// WebKit can restore the top of the page on reload despite the fragment.
+window.addEventListener('pageshow',()=>requestAnimationFrame(()=>{
+ if(location.hash==='#upgrade-wizard' && wizard.open && scrollY===0) wizard.scrollIntoView({behavior:'instant'});
+}));
 for(const b of document.querySelectorAll('.cmd button')){
  b.setAttribute('aria-live','polite');
  b.onclick=async()=>{
