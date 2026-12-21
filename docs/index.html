@@ -87,10 +87,13 @@ footer{gap:8px 18px}footer span{width:100%}.try{padding:22px}h2{font-size:33px}
 @media(max-height:510px) and (orientation:landscape){header{padding:4px 0}.hero{padding:24px 0}.hero p{margin:12px 0;font-size:16px}small{margin-top:12px}canvas{max-width:340px;width:38%}section{padding:30px 0}}
 @media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 
-#upgrade-wizard>p,#upgrade-wizard>details{margin-inline:20px}
+#upgrade-wizard>summary span{display:flex;flex-wrap:wrap;gap:2px 16px;align-items:baseline}
+#upgrade-wizard>summary small{margin:0;font-size:14px;font-weight:400;text-wrap:balance}
+#upgrade-wizard>details{margin-inline:20px}
 #upgrade-wizard>details>summary{font-size:16px}
 #upgrade-wizard article p+p{margin-top:14px}
 #upgrade-wizard .cmd{margin-bottom:0}
+#upgrade-wizard .cmd button{margin-left:auto}
 #upgrade-wizard strong{color:var(--ink)}
 .platforms{margin:26px 0 20px}
 .platform{margin-bottom:10px;border:1px solid #394057;border-radius:14px;background:#131a30}
@@ -209,7 +212,7 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 <small>Open source · Local by default · Yours to question</small>
 </section>
 <section id="install"><div class="intro"><span class="label">Installation</span>
-<h2>Make Aida yours.</h2><p>New to Aida? Choose your computer below.<br>Already use Aida? <a href="#upgrade-wizard">Use the upgrade wizard ↓</a></p></div><div class="platforms">
+<h2>Make Aida yours.</h2><p>New to Aida? Choose your platform.</p></div><div class="platforms">
 <details name="platform" class="platform"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H3z M12 17v4 M8 21h8 M3 14h18"/></svg>Mac</summary>
 <div class="grid steps"><article><span class="label">01 / Prepare</span><p>Install <a href="https://www.python.org/downloads/">Python 3.11–3.13</a> and <a href="https://ollama.com/download">Ollama</a>. Start Ollama and leave it running.</p><p style="margin-top:12px"><a href="https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip">Download Aida (ZIP)</a> and extract it. These steps use the current main branch.</p></article><article><span class="label">02 / Set up once</span><p>Open Terminal in the extracted folder.</p><div class="cmd"><code>bash setup.sh</code><button>Copy</button></div><p>Choose 1 for a lightweight model or 3 for one you already have.</p></article><article><span class="label">03 / Open Aida</span><div>Double-click <code>Aida.command</code> in Finder. If needed, run <code>bash run.sh</code> in Terminal.</div><p style="margin-top:12px">Keep the launcher open while you chat in your browser. Repeat this step to reopen Aida.</p></article></div></details>
 <details name="platform" class="platform"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5L21 2v20L3 19Z M11 4v16 M3 12h18"/></svg>Windows</summary>
@@ -217,40 +220,38 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 <details name="platform" class="platform"><summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 4h20v16H2Z M6 9l3 3-3 3 M12 15h5"/></svg>Linux</summary>
 <div class="grid steps"><article><span class="label">01 / Prepare</span><p>Install <a href="https://www.python.org/downloads/">Python 3.11–3.13</a> and <a href="https://ollama.com/download">Ollama</a>. Start Ollama and leave it running.</p><p style="margin-top:12px"><a href="https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip">Download Aida (ZIP)</a> and extract it. These steps use the current main branch.</p></article><article><span class="label">02 / Set up once</span><p>Open a terminal in the extracted folder.</p><div class="cmd"><code>bash setup.sh</code><button>Copy</button></div><p>Choose 1 for a lightweight model or 3 for one you already have.</p></article><article><span class="label">03 / Open Aida</span><div>Run the following in the project folder. <div class="cmd"><code>bash run.sh</code><button>Copy</button></div></div><p style="margin-top:12px">Keep the launcher open while you chat in your browser. Repeat this step to reopen Aida.</p></article></div></details>
 <details id="upgrade-wizard" name="platform" class="platform">
-<summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3 M6 9l6-6 6 6 M3 15v5h18v-5"/></svg>Upgrade wizard</summary>
-<p>The wizard copies your profiles and settings into a new folder. Your old folder stays available as a backup.</p>
+<summary><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3 M6 9l6-6 6 6 M3 15v5h18v-5"/></svg><span>Upgrade wizard<small>Keep your memories and settings</small></span></summary>
 <div class="grid steps">
 <article>
-<span class="label">01 / Prepare</span>
-<h3>Stop Aida</h3>
+<h3 class="label">01 / Stop Aida</h3>
 <p>Choose <strong>End session</strong>. Then press <kbd>Ctrl+C</kbd> in the launcher window or choose <strong>Quit Aida</strong> from the Mac Dock.</p>
-<p><a href="https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip">Download Aida with the wizard (ZIP)</a> and extract it into a <strong>new, separate folder</strong>. Skip normal setup.</p>
+<p><a href="https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip">Download Aida (ZIP)</a> and extract it into a <strong>new folder</strong>. Keep the old folder as a backup. Skip normal setup.</p>
 </article>
 <article>
-<span class="label">02 / Start the wizard</span>
-<h3>Open the new folder</h3>
+<h3 class="label">02 / Start the upgrade</h3>
+<p>Open the <strong>new folder</strong>.</p>
 <p><strong>Mac</strong> · Double-click<br><code>Upgrade Aida.command</code></p>
 <p><strong>Windows</strong> · Double-click<br><code>Upgrade Aida.cmd</code></p>
-<p><strong>Linux</strong> · Run this in Terminal.</p>
+<p><strong>Linux</strong> · Run in a terminal</p>
 <div class="cmd"><code>bash setup.sh --upgrade</code><button aria-label="Copy Linux upgrade command">Copy</button></div>
 </article>
 <article>
-<span class="label">03 / Confirm</span>
-<h3>Choose your old folder</h3>
-<p>Enter its number or paste its path. Check the folders, profiles and models. If they look right, type <kbd>y</kbd> and press <kbd>Enter</kbd> to copy.</p>
-<p>On Linux, run <code>bash run.sh</code>. Check <strong>Memory</strong> when Aida opens. Use the regular launcher in the new folder from now on.</p>
+<h3 class="label">03 / Copy your data</h3>
+<p>Select your <strong>old folder</strong> by number or paste its path. Review the profiles and models, then type <kbd>y</kbd> and press <kbd>Enter</kbd> to copy.</p>
+<p>On Linux, run <code>bash run.sh</code>. When Aida opens, check <strong>Memory</strong>.</p>
+<p>Use the regular launcher in the new folder from now on.</p>
 </article>
 </div>
-<details><summary>What if the wizard won’t open or the upgrade stops?</summary>
+<details><summary>Launch commands and recovery</summary>
 <p>In the new folder, run <code>bash setup.sh --upgrade</code> in Terminal on Mac or <code>.\setup.ps1 --upgrade</code> in PowerShell on Windows. After it finishes, open <code>Aida.command</code> or <code>Aida.cmd</code>.</p>
-<p>If interrupted, close both launchers and rerun the wizard in the same new folder. Keep both folders. <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md#recover-an-interrupted-upgrade">Recovery instructions</a></p></details>
-<details><summary>Using the Mac Dock, Git or a custom database?</summary>
+<p>If the copy stops, keep both folders. Close both launchers and try again from the same new folder. <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md#recover-an-interrupted-upgrade">Recovery instructions</a></p></details>
+<details><summary>Mac Dock, Git and custom databases</summary>
 <p>To update the Mac Dock shortcut, quit Aida after checking Memory and run <code>bash run.sh dock</code> in the new folder.</p>
-<p>If you update a Git checkout in place or use <code>SEEDLING_DB_PATH</code>, skip the folder wizard. Follow the <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md#moving-from-an-older-folder">custom upgrade instructions</a>.</p></details>
+<p>If you update a Git checkout in place or use <code>SEEDLING_DB_PATH</code>, skip the folder copy and follow the <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md#moving-from-an-older-folder">custom upgrade instructions</a>.</p></details>
 </details>
 </div>
 <details><summary>Having trouble starting Aida?</summary><p>If the browser stays closed, copy the private address from the first launcher window into your browser. Keep it private.</p>
-<p>After running the <a href="#upgrade-wizard">upgrade wizard</a>, open Aida from the new folder. Your shortcut may still point to the old one.</p>
+<p>If a shortcut opens the old version after an <a href="#upgrade-wizard">upgrade</a>, point it to the launcher in the new folder.</p>
 <p>For model choices and troubleshooting, see the <a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/docs/readme-guide.md">setup guide</a>.</p></details>
 <div class="try"><span class="label">Your first conversation</span><q>Remember that I prefer short answers with one example.</q><p>Open Memory to check what Aida saved. Then say “Actually, give me two examples.” Check the entry again. Did it change the way you intended?</p></div>
 </section>
