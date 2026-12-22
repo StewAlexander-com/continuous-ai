@@ -51,6 +51,26 @@ model_name: "qwen3:30b-a3b"        # chat model id (Ollama tag or server model i
 # NOTE: `--model X` / `:model X` only retargets the critic when it was already
 # tracking the chat model; a pinned separate critic stays put.
 base_model: "gemma3:4b"
+
+# --- Two-tier routing (routing.py) ---
+# Fast model (model_name) by default; a slower, stronger deep model only when
+# needed. OFF unless deep_model is set (and differs from model_name).
+#   * ':deep <question>' or an attached document -> deep model
+#   * otherwise a model-free difficulty score (length, reasoning cues, several
+#     questions, code); score >= deep_threshold -> deep model
+#   * a fast reply graded below second_look_below by the critic gets a deep
+#     "second look" under it (same grade as always; nothing graded twice)
+# Every decision is logged as a "route" event with its reasons. Example for a
+# 32 GB M1 Max, in config.local.yaml:
+#     model_name: "qwen3:30b-a3b"
+#     routing: { deep_model: "qwen3.8:27b" }
+# Only the chat model and critic stay loaded; a deep turn swaps the deep model
+# in (a reload of several seconds), so keep it for the turns that need it.
+routing:
+  deep_model: ""            # empty = routing off
+  deep_threshold: 0.6       # 0..1 difficulty score that starts on the deep model
+  second_look_below: 0.5    # critic coherence that triggers a second look
+
 adapter_version: 0                  # Current LoRA adapter version (0 = base model)
 # mlx_model_path: "./models/your-model-mlx"   # Tier 2: MLX-converted model dir (not GGUF)
 
