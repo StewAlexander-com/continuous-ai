@@ -2174,6 +2174,7 @@ def build_chat_session(config: dict, fresh=False, signals=False):
     session.deep_model = (str(routing_cfg.get("deep_model") or "")).strip() or None
     session.route_deep_threshold = float(routing_cfg.get("deep_threshold", 0.6))
     session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
+    session.route_check_above = float(routing_cfg.get("check_above", 0.2))
     return session, mcm, llm
 
 

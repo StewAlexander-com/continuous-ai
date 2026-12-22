@@ -2589,8 +2589,10 @@ class ThreadSession:
         turn runs exactly as before. When on:
           * ``:deep <question>`` or an attached document goes to the deep model;
           * otherwise routing.difficulty() decides (logged with its reasons);
-          * a fast reply is graded by the critic right after it is shown, and a
-            grade below routing.second_look_below adds a deep "second look".
+          * an uncertain fast reply (score >= routing.check_above) is graded
+            right away, and a grade below routing.second_look_below adds a deep
+            "second look"; plainly easy turns are graded in the background as
+            always and never wait.
         """
         import routing
         text, manual = routing.split_manual(user_input)
@@ -2612,11 +2614,16 @@ class ThreadSession:
             text, fast_model=self.model_name, deep_model=deep,
             threshold=float(getattr(self, "route_deep_threshold", 0.6)),
             attached=attached, manual=manual)
+        # Only an UNCERTAIN fast turn waits for its grade. Plainly easy turns
+        # (score below routing.check_above) are graded in the background as
+        # always, so they pay zero added latency for routing.
+        checked = (route.tier == "fast" and not attached
+                   and route.score >= float(getattr(self, "route_check_above", 0.2)))
         self._log_event("route", {"thread_id": getattr(self, "thread_id", None),
-                                  **route.as_event()})
+                                  **route.as_event(), "checked": checked})
         before = len(getattr(self, "_messages", []))
         self._turn_model = route.model if route.tier == "deep" else None
-        self._hold_critic = route.tier == "fast" and not attached
+        self._hold_critic = checked
         self._held_critic = None
         try:
             answer = self._chat_turn(text, on_token, **kwargs)

@@ -19,6 +19,7 @@ import routing
 import session as S
 
 FAST, DEEP = "fast:1", "deep:2"
+MID = "why is that"          # score 0.2: fast, but uncertain enough to check
 
 
 # ---------------------------------------------------------------- pure score
@@ -90,6 +91,7 @@ def _session(deep=DEEP, scores=(0.9,), noise=False):
     s.deep_model = deep
     s.route_deep_threshold = 0.6
     s.second_look_below = 0.5
+    s.route_check_above = 0.2
     s.thread_id = str(uuid.uuid4())
     s._messages = [{"role": "system", "content": "SYS"}]
     s._critic_evals = []
@@ -152,7 +154,7 @@ def test_fast_turn_good_grade_is_graded_once():
     seen = _models({FAST: "quick |answer"})
     s = _session(scores=[0.9])
     tokens = []
-    out = s.chat("hello there", on_token=tokens.append)
+    out = s.chat(MID, on_token=tokens.append)
     s._join_critic(timeout=5)
     assert out == "quick answer" and seen == [FAST], (out, seen)
     assert s.critic.graded == ["quick answer"], "graded exactly once"
@@ -167,7 +169,7 @@ def test_low_grade_adds_deep_second_look():
     seen = _models({FAST: "shaky answer", DEEP: "careful |answer"})
     s = _session(scores=[0.2, 0.9])
     tokens = []
-    out = s.chat("hello there", on_token=tokens.append)
+    out = s.chat(MID, on_token=tokens.append)
     s._join_critic(timeout=5)
     assert seen == [FAST, DEEP], seen
     assert out.startswith("shaky answer") and out.endswith("careful answer"), out
@@ -191,11 +193,42 @@ def test_second_look_sees_the_same_context():
         sent[model] = [m["content"] for m in messages]
         return orig(model, messages, stream=stream, **kw)
     ollama.chat = spy
-    s.chat("what is the capital of peru")
+    s.chat("why is the capital of peru there")
     s._join_critic(timeout=5)
     assert sent[DEEP] == sent[FAST], "deep model must see exactly the fast model's context"
     assert "shaky" not in " ".join(sent[DEEP]), "the weak reply is not fed back"
     print("ok: the second look answers from the same context, not from the weak reply")
+
+
+def test_easy_turn_never_waits_for_a_grade():
+    import time
+    seen = _models({FAST: "hi!", DEEP: "unused"})
+    s = _session(scores=[0.0])            # would trigger a second look if checked
+    slow = s.critic.evaluate
+
+    def evaluate(q, r):
+        time.sleep(0.5)
+        return slow(q, r)
+    s.critic.evaluate = evaluate
+    t0 = time.monotonic()
+    out = s.chat("hello there")
+    waited = time.monotonic() - t0
+    assert out == "hi!" and seen == [FAST], (out, seen)
+    assert waited < 0.3, f"an easy turn waited {waited:.2f}s for the critic"
+    assert _events(s, "route")[0]["checked"] is False
+    assert not _events(s, "route_check"), "no routing check on an easy turn"
+    s._join_critic(timeout=5)
+    assert len(s._critic_evals) == 1, "still graded once, in the background"
+    print("ok: a plainly easy turn adds zero wait; it is graded in the background")
+
+
+def test_uncertain_turn_is_checked():
+    _models({FAST: "ok"})
+    s = _session(scores=[0.9])
+    s.chat(MID)
+    assert _events(s, "route")[0]["checked"] is True
+    assert _events(s, "route_check"), "an uncertain turn waits for its grade"
+    print("ok: an uncertain fast turn is checked before it returns")
 
 
 def test_manual_deep_uses_deep_model_and_says_so():
@@ -236,7 +269,7 @@ def test_manual_deep_without_deep_model_explains():
 def test_failed_grade_is_not_evidence():
     seen = _models({FAST: "fine", DEEP: "unused"})
     s = _session(scores=[0.0], noise=True)
-    out = s.chat("hello there")
+    out = s.chat(MID)
     assert out == "fine" and seen == [FAST], (out, seen)
     print("ok: an infrastructure-noise grade never triggers a second look")
 
@@ -253,7 +286,7 @@ def test_check_grade_error_falls_back_to_background_grade():
             raise RuntimeError("critic hiccup")
         return real(q, r)
     s.critic.evaluate = flaky
-    out = s.chat("hello there")
+    out = s.chat(MID)
     s._join_critic(timeout=5)
     assert out == "fine", out
     assert len(s._critic_evals) == 1, "the reply is still graded once, in the background"
@@ -271,7 +304,7 @@ def test_second_look_failure_keeps_quick_reply():
             raise RuntimeError("deep model not installed")
         return orig(model, messages, stream=stream, **kw)
     ollama.chat = chat
-    out = s.chat("hello there")
+    out = s.chat(MID)
     assert out.startswith("quick") and "second look unavailable" in out, out
     assert s._messages[-1]["content"] == "quick"
     assert s._hold_critic is False and s._turn_model is None
