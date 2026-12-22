@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""Tests for two-tier model routing (routing.py + ThreadSession.chat wrapper).
+
+Mocks the model and critic, so no Ollama or DB is needed. Covers: the pure
+difficulty score, routing OFF = unchanged behavior, fast turns graded exactly
+once, a low grade adding a deep second look, :deep, and failure modes.
+Run: ./.venv/bin/python test_routing.py
+"""
+import queue
+import sys
+import threading
+import types
+import uuid
+
+if "ollama" not in sys.modules:
+    sys.modules["ollama"] = types.ModuleType("ollama")
+
+import routing
+import session as S
+
+FAST, DEEP = "fast:1", "deep:2"
+
+
+# ---------------------------------------------------------------- pure score
+def test_short_plain_message_stays_fast():
+    r = routing.choose("hi Aida", fast_model=FAST, deep_model=DEEP)
+    assert (r.tier, r.model, r.trigger) == ("fast", FAST, "default"), r
+    print("ok: a short plain message starts on the fast model")
+
+
+def test_reasoning_cues_and_length_escalate_with_reasons():
+    q = "Why does this fail? Compare the two designs and their trade-offs."
+    r = routing.choose(q, fast_model=FAST, deep_model=DEEP)
+    assert r.tier == "deep" and r.trigger == "score", r
+    assert any("reasoning cues" in x for x in r.reasons), r.reasons
+    one_cue = routing.choose("why is the sky blue", fast_model=FAST, deep_model=DEEP)
+    assert one_cue.tier == "fast", "one cue alone should not leave the fast tier"
+    long = routing.choose("x " * 900 + "explain", fast_model=FAST, deep_model=DEEP)
+    assert any("long message" in x for x in long.reasons), long.reasons
+    print("ok: several reasoning cues route deep, with the reasons recorded")
+
+
+def test_attachment_and_manual_force_deep():
+    assert routing.choose("summarize", fast_model=FAST, deep_model=DEEP,
+                          attached=True).trigger == "attachment"
+    assert routing.choose("hi", fast_model=FAST, deep_model=DEEP,
+                          manual=True).trigger == "manual"
+    assert routing.split_manual(":deep   why?") == ("why?", True)
+    assert routing.split_manual(":DEEP") == ("", True)
+    assert routing.split_manual(":deeply odd") == (":deeply odd", False)
+    assert routing.split_manual("deep thoughts") == ("deep thoughts", False)
+    print("ok: attachments and ':deep' force the deep model; ':deeply' is not a command")
+
+
+def test_threshold_is_configurable():
+    q = "why compare"
+    assert routing.choose(q, fast_model=FAST, deep_model=DEEP, threshold=0.6).tier == "fast"
+    assert routing.choose(q, fast_model=FAST, deep_model=DEEP, threshold=0.4).tier == "deep"
+    print("ok: deep_threshold moves the cut-off")
+
+
+# ------------------------------------------------------------ session wiring
+class _Critic:
+    def __init__(self, scores, noise=False):
+        self.scores = list(scores)
+        self.noise = noise
+        self.graded = []
+
+    def evaluate(self, user_query, model_response):
+        self.graded.append(model_response)
+        score = self.scores.pop(0) if self.scores else 0.9
+        return types.SimpleNamespace(coherence=score, critic_backend="local",
+                                     is_infrastructure_noise=self.noise)
+
+
+class _MCM:
+    def persona_facts(self):
+        return []
+    def promote_persona_fact(self, *a, **k):
+        return "added"
+    def promote_belief(self, *a, **k):
+        return "added"
+
+
+def _session(deep=DEEP, scores=(0.9,), noise=False):
+    s = S.ThreadSession.__new__(S.ThreadSession)
+    s.mcm = _MCM()
+    s.critic = _Critic(scores, noise)
+    s.model_name = FAST
+    s.deep_model = deep
+    s.route_deep_threshold = 0.6
+    s.second_look_below = 0.5
+    s.thread_id = str(uuid.uuid4())
+    s._messages = [{"role": "system", "content": "SYS"}]
+    s._critic_evals = []
+    s._correction_count = 0
+    s._memory_notices = []
+    s._pending_correction = None
+    s._critic_q = queue.Queue()
+    s._critic_worker = None
+    s._critic_lock = threading.Lock()
+    s._history_window_turns = 6
+    s.deliberation_enabled = False
+    s.live_deliberation_enabled = False
+    s.fresh = False
+    s._buffer_critic_eval = lambda e: None
+    s.events = []
+    s._log_event = lambda name, data=None: s.events.append((name, data))
+    s.calls = []
+    s._log_model_call = lambda role, model, wait, dur: s.calls.append((role, model))
+    return s
+
+
+def _models(replies):
+    """Fake ollama.chat: records the model of every call; reply text per model."""
+    import ollama
+    seen = []
+
+    def chat(model, messages, stream=False, **kw):
+        seen.append(model)
+        text = replies[model]
+        if stream:
+            return iter([{"message": {"content": t}} for t in text.split("|")])
+        return {"message": {"content": text.replace("|", "")}}
+    ollama.chat = chat
+    return seen
+
+
+def _events(s, name):
+    return [d for n, d in s.events if n == name]
+
+
+def test_routing_off_is_unchanged():
+    seen = _models({FAST: "plain reply"})
+    s = _session(deep=None)
+    out = s.chat("Why compare trade-offs of designs? What if it breaks?")
+    s._join_critic(timeout=5)
+    assert out == "plain reply" and seen == [FAST], (out, seen)
+    assert not _events(s, "route"), "routing off must not log route events"
+    assert len(s._critic_evals) == 1, "background grade still happens exactly once"
+    print("ok: with no deep_model configured, turns run exactly as before")
+
+
+def test_same_model_twice_means_off():
+    _models({FAST: "plain"})
+    s = _session(deep=FAST)
+    assert s._deep_model() is None
+    print("ok: deep_model equal to model_name leaves routing off")
+
+
+def test_fast_turn_good_grade_is_graded_once():
+    seen = _models({FAST: "quick |answer"})
+    s = _session(scores=[0.9])
+    tokens = []
+    out = s.chat("hello there", on_token=tokens.append)
+    s._join_critic(timeout=5)
+    assert out == "quick answer" and seen == [FAST], (out, seen)
+    assert s.critic.graded == ["quick answer"], "graded exactly once"
+    assert len(s._critic_evals) == 1
+    check = _events(s, "route_check")
+    assert check and check[0]["second_look"] is False, check
+    assert _events(s, "route")[0]["tier"] == "fast"
+    print("ok: a well-graded fast reply stands; the one grade decides, nothing graded twice")
+
+
+def test_low_grade_adds_deep_second_look():
+    seen = _models({FAST: "shaky answer", DEEP: "careful |answer"})
+    s = _session(scores=[0.2, 0.9])
+    tokens = []
+    out = s.chat("hello there", on_token=tokens.append)
+    s._join_critic(timeout=5)
+    assert seen == [FAST, DEEP], seen
+    assert out.startswith("shaky answer") and out.endswith("careful answer"), out
+    assert "second look by deep:2" in out and "0.20" in out, out
+    assert "".join(tokens).endswith("careful answer"), "second look streams too"
+    assert s._messages[-1] == {"role": "assistant", "content": "careful answer"}, \
+        "the conversation continues from the better answer"
+    assert s.critic.graded == ["shaky answer", "careful answer"]
+    assert ("chat_second_look", DEEP) in s.calls
+    print("ok: a low grade streams a deep second look and the transcript keeps it")
+
+
+def test_second_look_sees_the_same_context():
+    import ollama
+    _models({FAST: "shaky", DEEP: "better"})
+    s = _session(scores=[0.1, 0.9])
+    sent = {}
+    orig = ollama.chat
+
+    def spy(model, messages, stream=False, **kw):
+        sent[model] = [m["content"] for m in messages]
+        return orig(model, messages, stream=stream, **kw)
+    ollama.chat = spy
+    s.chat("what is the capital of peru")
+    s._join_critic(timeout=5)
+    assert sent[DEEP] == sent[FAST], "deep model must see exactly the fast model's context"
+    assert "shaky" not in " ".join(sent[DEEP]), "the weak reply is not fed back"
+    print("ok: the second look answers from the same context, not from the weak reply")
+
+
+def test_manual_deep_uses_deep_model_and_says_so():
+    seen = _models({DEEP: "deep reply"})
+    s = _session()
+    out = s.chat(":deep hello there")
+    s._join_critic(timeout=5)
+    assert seen == [DEEP], seen
+    assert out.startswith("deep reply") and "[route: deep model deep:2" in out, out
+    assert s._messages[-2]["content"] == "hello there", "the ':deep' prefix is not sent"
+    assert ("chat", DEEP) in s.calls, "timing log names the routed model"
+    assert len(s._critic_evals) == 1, "deep replies are graded in the background as usual"
+    assert s._turn_model is None
+    print("ok: ':deep' answers with the deep model, labels it, logs it")
+
+
+def test_deep_turn_streams_from_the_deep_model():
+    seen = _models({DEEP: "deep |streamed"})
+    s = _session()
+    tokens = []
+    out = s.chat(":deep hello there", on_token=tokens.append)
+    s._join_critic(timeout=5)
+    assert seen == [DEEP], seen
+    assert "".join(tokens).startswith("deep streamed"), tokens
+    assert out.startswith("deep streamed"), out
+    print("ok: a streamed deep turn is generated by the deep model")
+
+
+def test_manual_deep_without_deep_model_explains():
+    seen = _models({FAST: "x"})
+    s = _session(deep=None)
+    out = s.chat(":deep why")
+    assert seen == [] and "no deep model is configured" in out, (seen, out)
+    assert "usage" in _session().chat(":deep   ")
+    print("ok: ':deep' without a deep model explains how to set one")
+
+
+def test_failed_grade_is_not_evidence():
+    seen = _models({FAST: "fine", DEEP: "unused"})
+    s = _session(scores=[0.0], noise=True)
+    out = s.chat("hello there")
+    assert out == "fine" and seen == [FAST], (out, seen)
+    print("ok: an infrastructure-noise grade never triggers a second look")
+
+
+def test_check_grade_error_falls_back_to_background_grade():
+    _models({FAST: "fine"})
+    s = _session()
+    calls = {"n": 0}
+    real = s.critic.evaluate
+
+    def flaky(q, r):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("critic hiccup")
+        return real(q, r)
+    s.critic.evaluate = flaky
+    out = s.chat("hello there")
+    s._join_critic(timeout=5)
+    assert out == "fine", out
+    assert len(s._critic_evals) == 1, "the reply is still graded once, in the background"
+    print("ok: if the routing check's grade errors, the normal background grade still runs")
+
+
+def test_second_look_failure_keeps_quick_reply():
+    import ollama
+    _models({FAST: "quick"})
+    s = _session(scores=[0.1])
+    orig = ollama.chat
+
+    def chat(model, messages, stream=False, **kw):
+        if model == DEEP:
+            raise RuntimeError("deep model not installed")
+        return orig(model, messages, stream=stream, **kw)
+    ollama.chat = chat
+    out = s.chat("hello there")
+    assert out.startswith("quick") and "second look unavailable" in out, out
+    assert s._messages[-1]["content"] == "quick"
+    assert s._hold_critic is False and s._turn_model is None
+    print("ok: if the deep model fails, the quick reply stands and says so")
+
+
+def test_turn_state_resets_after_an_exception():
+    import ollama
+    s = _session()
+
+    def boom(*a, **k):
+        raise RuntimeError("backend down")
+    ollama.chat = boom
+    try:
+        s.chat(":deep hello")
+    except Exception:
+        pass
+    assert s._turn_model is None and s._hold_critic is False
+    print("ok: a failed turn never leaves the deep model or held grade behind")
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in list(globals().items()) if k.startswith("test_") and callable(v)]
+    failed = 0
+    for t in tests:
+        try:
+            t()
+        except Exception as e:
+            failed += 1
+            print(f"[FAIL] {t.__name__}: {type(e).__name__}: {e}")
+    print(f"\n{len(tests) - failed}/{len(tests)} passed")
+    sys.exit(1 if failed else 0)

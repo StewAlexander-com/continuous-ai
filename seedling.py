@@ -377,6 +377,8 @@ def _dispatch_colon_command(
     if low in (":why", ":belief") or low.startswith(":why ") or low.startswith(":belief "):
         _handle_why_command(session, user_input)
         return True
+    if low == ":deep" or low.startswith(":deep "):
+        return False   # session.chat() routes it to the deep model
     _colon_note = replcmds.colon_fallthrough_notice(user_input)
     if _colon_note:
         print("  " + ui.dim(_colon_note) + "\n")
@@ -402,6 +404,7 @@ def _handle_help_command() -> None:
         "  :model             list models on the active backend",
         "  :model 2           switch by number from the list",
         "  :model <name>      switch by exact model id/tag",
+        "  :deep <question>   answer this one with the deep model (routing.deep_model)",
         "  :read <path>       attach a local file, PDF, DOCX, or list a directory",
         *format_help_lines(),
         "  :scan              secret/IP scan (opt-in; optional: <path>)",
@@ -2166,6 +2169,11 @@ def build_chat_session(config: dict, fresh=False, signals=False):
         background_max_deferral_s=config.get("background_max_deferral_s", 120.0),
         background_num_predict=config.get("background_num_predict", 512),
     )
+    # Two-tier routing (routing.py). Off unless routing.deep_model is set.
+    routing_cfg = config.get("routing") or {}
+    session.deep_model = (str(routing_cfg.get("deep_model") or "")).strip() or None
+    session.route_deep_threshold = float(routing_cfg.get("deep_threshold", 0.6))
+    session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
     return session, mcm, llm
 
 

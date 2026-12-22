@@ -981,6 +981,18 @@ class ThreadSession:
             kw["options"] = opts
         return kw
 
+    # ----- two-tier routing (see routing.py) --------------------------------
+    def _reply_model(self) -> str:
+        """Model for the user-facing reply of THIS turn. Routing sets
+        _turn_model only for a deep turn; the critic, deliberation and other
+        background work stay on model_name, the fast home model."""
+        return getattr(self, "_turn_model", None) or self.model_name
+
+    def _deep_model(self) -> str | None:
+        """The configured deep tier, or None when routing is off."""
+        deep = (getattr(self, "deep_model", None) or "").strip()
+        return deep if deep and deep != self.model_name else None
+
     def warmup(self) -> None:
         """Force the model to load NOW (one tiny generation) so the first real
         turn doesn't pay the cold-load cost. Safe + best-effort: any failure is
@@ -1469,27 +1481,40 @@ class ThreadSession:
                 if gate is not None and not getattr(self, "_bg_draining", False):
                     waited = gate.wait_for_clearance(
                         getattr(self, "background_max_deferral_s", 120.0))
-                t0 = time.monotonic()
-                eval_ = self.critic.evaluate(user_input, response_text)
-                self._log_model_call(
-                    "critic", getattr(self.critic, "base_model", "?"),
-                    waited, time.monotonic() - t0)
-                with self._critic_lock:
-                    self._critic_evals.append((eval_, self.thread_id))
-                    self._buffer_critic_eval(eval_)
-                self._log_event("critic_eval", {
-                    "thread_id": self.thread_id,
-                    "critic_coherence": getattr(eval_, "coherence", None),
-                    "critic_backend": getattr(eval_, "critic_backend", None),
-                })
+                self._grade_and_record(user_input, response_text, waited)
             except Exception as e:             # never let a bad grade kill grading
                 logger.error(f"background critic failed: {e}")
             finally:
                 self._critic_q.task_done()
 
+    def _grade_and_record(self, user_input: str, response_text: str, waited: float = 0.0):
+        """Grade one reply and record it exactly once (evals, buffer, logs).
+        Shared by the background grader and two-tier routing's check."""
+        t0 = time.monotonic()
+        eval_ = self.critic.evaluate(user_input, response_text)
+        self._log_model_call(
+            "critic", getattr(self.critic, "base_model", "?"),
+            waited, time.monotonic() - t0)
+        with self._critic_lock:
+            self._critic_evals.append((eval_, self.thread_id))
+            self._buffer_critic_eval(eval_)
+        self._log_event("critic_eval", {
+            "thread_id": self.thread_id,
+            "critic_coherence": getattr(eval_, "coherence", None),
+            "critic_backend": getattr(eval_, "critic_backend", None),
+        })
+        return eval_
+
     def _submit_critic(self, user_input: str, response_text: str) -> None:
         """Queue a turn for background grading. Non-blocking: the reply has
-        already been returned to the user by the time this runs."""
+        already been returned to the user by the time this runs.
+
+        Two-tier routing may HOLD the job instead: it then grades the reply
+        itself, right away, so the same grade decides on a second look and
+        nothing is graded twice."""
+        if getattr(self, "_hold_critic", False):
+            self._held_critic = (user_input, response_text)
+            return
         self._ensure_critic_worker()
         self._critic_q.put((user_input, response_text))
 
@@ -2558,6 +2583,151 @@ class ThreadSession:
 
     def chat(self, user_input: str, on_token=None, *, sources=(), document=None, progress=None,
              received_at=None) -> str:
+        """Route one turn between the fast and deep tiers, then run it.
+
+        Routing is off unless routing.deep_model is configured; off means the
+        turn runs exactly as before. When on:
+          * ``:deep <question>`` or an attached document goes to the deep model;
+          * otherwise routing.difficulty() decides (logged with its reasons);
+          * a fast reply is graded by the critic right after it is shown, and a
+            grade below routing.second_look_below adds a deep "second look".
+        """
+        import routing
+        text, manual = routing.split_manual(user_input)
+        deep = self._deep_model()
+        if manual and not deep:
+            return ("[route: no deep model is configured. Add routing: { deep_model: <name> } "
+                    "to config.local.yaml to use :deep.]")
+        if manual and not text.strip():
+            return "[route: usage is :deep <question>]"
+        kwargs = dict(sources=sources, document=document, progress=progress,
+                      received_at=received_at)
+        if not deep:
+            return self._chat_turn(text, on_token, **kwargs)
+        import recall
+        if not document and recall.intent(text):
+            return self._chat_turn(text, on_token, **kwargs)   # local lookup, no model
+        attached = bool(document or sources) or "[USER-ATTACHED FILE:" in text
+        route = routing.choose(
+            text, fast_model=self.model_name, deep_model=deep,
+            threshold=float(getattr(self, "route_deep_threshold", 0.6)),
+            attached=attached, manual=manual)
+        self._log_event("route", {"thread_id": getattr(self, "thread_id", None),
+                                  **route.as_event()})
+        before = len(getattr(self, "_messages", []))
+        self._turn_model = route.model if route.tier == "deep" else None
+        self._hold_critic = route.tier == "fast" and not attached
+        self._held_critic = None
+        try:
+            answer = self._chat_turn(text, on_token, **kwargs)
+        finally:
+            self._turn_model = None
+            self._hold_critic = False
+        held, self._held_critic = self._held_critic, None
+        messages = getattr(self, "_messages", [])
+        answered = len(messages) == before + 2 and messages[-1].get("role") == "assistant"
+        if not answered:
+            return answer          # recall, corrections and other runtime replies
+        if route.tier == "deep":
+            note = "\n\n" + routing.deep_note(route)
+            if on_token:
+                on_token(note)
+            return answer + note
+        if held is None:
+            return answer          # nothing was queued for grading (e.g. withheld)
+        return answer + self._maybe_second_look(held, deep, on_token, progress)
+
+    def _maybe_second_look(self, held, deep: str, on_token=None, progress=None) -> str:
+        """Grade the fast reply now, with the grade the background critic
+        would have made anyway. Below routing.second_look_below, stream a deep
+        answer under it and continue the conversation from that answer."""
+        import routing
+        text, reply = held
+        floor = float(getattr(self, "second_look_below", 0.5))
+        try:
+            eval_ = self._grade_and_record(text, reply)
+        except Exception as e:
+            logger.error(f"route check grade failed: {e}")
+            try:
+                self._submit_critic(text, reply)   # still grade it, in the background
+            except Exception:
+                pass
+            return ""
+        if getattr(eval_, "is_infrastructure_noise", False):
+            return ""          # a failed grade is not evidence of a bad reply
+        score = max(0.0, min(1.0, float(getattr(eval_, "coherence", 1.0))))
+        self._log_event("route_check", {"thread_id": getattr(self, "thread_id", None),
+                                        "critic_coherence": round(score, 2), "floor": floor,
+                                        "second_look": score < floor})
+        if score >= floor:
+            return ""
+        if progress:
+            try:
+                progress("Second look by the deep model")
+            except Exception:
+                pass
+        window = getattr(self, "_last_reply_window", None)
+        if not window:
+            return ""
+        header = "\n\n" + routing.second_look_header(deep, score) + "\n\n"
+        if on_token:
+            on_token(header)
+        display = None
+        if on_token is not None:
+            display = _EmergentStreamFilter(on_token)
+            if getattr(self, "live_annotation_enabled", False):
+                display = _RememberStreamFilter(display)
+        gate = getattr(self, "_fg_gate", None)
+        if gate is not None:
+            gate.begin()
+        t0 = time.monotonic()
+        parts = []
+        try:
+            stream = self.llm.chat(model=deep, messages=window, stream=True, **self._chat_kwargs())
+            if isinstance(stream, dict):
+                stream = (stream,)
+            for chunk in stream:
+                msg = (chunk.get("message", {}) if hasattr(chunk, "get")
+                       else getattr(chunk, "message", {}) or {})
+                tok = (msg.get("content") if isinstance(msg, dict)
+                       else getattr(msg, "content", None)) or ""
+                if tok:
+                    parts.append(tok)
+                    if display is not None:
+                        try:
+                            display(tok)
+                        except Exception:
+                            pass
+            if hasattr(display, "flush"):
+                display.flush()
+        except Exception as e:
+            logger.error(f"second look failed: {e}")
+            note = "[route: second look unavailable; keeping the quick reply]"
+            if on_token:
+                on_token(note)
+            return header + note
+        finally:
+            self._log_model_call("chat_second_look", deep, 0.0, time.monotonic() - t0)
+            if gate is not None:
+                gate.end()
+        deeper = "".join(parts)
+        if getattr(self, "live_annotation_enabled", False):
+            try:
+                deeper, _ = _parse_remember_tags(deeper)
+            except Exception:
+                pass
+        if not deeper.strip():
+            return ""
+        # Continue the conversation from the better answer; grade it like any reply.
+        self._messages[-1] = {"role": "assistant", "content": deeper}
+        try:
+            self._submit_critic(text, deeper)
+        except Exception as e:
+            logger.error(f"second-look grade skipped: {e}")
+        return header + strip_emergent_markers_for_display(deeper)
+
+    def _chat_turn(self, user_input: str, on_token=None, *, sources=(), document=None, progress=None,
+                   received_at=None) -> str:
         """Foreground turn wrapper: marks the foreground BUSY for the whole
         turn so gated background work (critic grades, deliberation rounds)
         yields the GPU, and logs role-tagged timing (role=chat). All turn logic
@@ -2646,7 +2816,7 @@ class ThreadSession:
                 on_token("\n\n" + receipt)
             return answer + ("\n\n" + receipt if receipt else "")
         finally:
-            self._log_model_call("chat", self.model_name, 0.0,
+            self._log_model_call("chat", self._reply_model(), 0.0,
                                  time.monotonic() - t0)
             if gate is not None:
                 gate.end()
@@ -2794,6 +2964,10 @@ class ThreadSession:
             logger.error(f"cove gate skipped: {e}")
             buffer_for_cove = False
 
+        # Two-tier routing: a second look re-asks the deep model with exactly
+        # this context (system prompt, memory, history, this turn).
+        self._last_reply_window = list(window)
+
         # When annotation is on, wrap the display callback so [REMEMBER]...[/REMEMBER]
         # blocks are NOT shown to the user as they stream (they're internal notes).
         # Always strip [EMERGENT] from display — it is a runtime audit marker; the
@@ -2822,7 +2996,7 @@ class ThreadSession:
                 reply_progress("Waiting for model")
             try:
                 stream = self.llm.chat(
-                    model=self.model_name, messages=window, stream=True, **self._chat_kwargs()
+                    model=self._reply_model(), messages=window, stream=True, **self._chat_kwargs()
                 )
                 # Some compatible servers return a complete response even
                 # when streaming was requested.
@@ -2872,10 +3046,10 @@ class ThreadSession:
                 logger.error(f"streaming failed, falling back to non-stream: {e}")
                 if reply_progress:
                     reply_progress("Waiting for a non-streamed reply")
-                resp = self.llm.chat(model=self.model_name, messages=window, **self._chat_kwargs())
+                resp = self.llm.chat(model=self._reply_model(), messages=window, **self._chat_kwargs())
                 response_text = resp["message"]["content"]
         else:
-            response = self.llm.chat(model=self.model_name, messages=window, **self._chat_kwargs())
+            response = self.llm.chat(model=self._reply_model(), messages=window, **self._chat_kwargs())
             response_text = response["message"]["content"]
 
         # --- MID-RESPONSE SELF-ANNOTATION (Feature 2, opt-in) ---
