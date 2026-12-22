@@ -13,7 +13,7 @@ def test_verbs_cover_dispatched_commands():
     """If-chain verbs must live in VERBS or typos of them leak to chat."""
     required = {
         "help", "?", "status", "setup", "dispositions", "learning",
-        "model", "models", "deep", "read", "more", "search", "scan", "allow",
+        "model", "models", "deep", "care", "read", "more", "search", "scan", "allow",
         "capabilities", "caps", "enable", "disable", "reflect",
         "forget-doc", "voice", "quiet", "theme", "tune", "why", "belief", "q",
     }

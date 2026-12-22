@@ -379,6 +379,8 @@ def _dispatch_colon_command(
         return True
     if low == ":deep" or low.startswith(":deep "):
         return False   # session.chat() routes it to the deep model
+    if low == ":care" or low.startswith(":care "):
+        return False   # session.chat() handles care cues (same path as the browser)
     _colon_note = replcmds.colon_fallthrough_notice(user_input)
     if _colon_note:
         print("  " + ui.dim(_colon_note) + "\n")
@@ -405,6 +407,7 @@ def _handle_help_command() -> None:
         "  :model 2           switch by number from the list",
         "  :model <name>      switch by exact model id/tag",
         "  :deep <question>   answer this one with the deep model (routing.deep_model)",
+        "  :care              list care cues; :care add <term> [category] / :care remove <term>",
         "  :read <path>       attach a local file, PDF, DOCX, or list a directory",
         *format_help_lines(),
         "  :scan              secret/IP scan (opt-in; optional: <path>)",
@@ -2175,6 +2178,7 @@ def build_chat_session(config: dict, fresh=False, signals=False):
     session.route_deep_threshold = float(routing_cfg.get("deep_threshold", 0.6))
     session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
     session.route_check_above = float(routing_cfg.get("check_above", 0.2))
+    session.route_easy_think = bool(routing_cfg.get("easy_think", False))
     return session, mcm, llm
 
 

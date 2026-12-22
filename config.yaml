@@ -73,6 +73,12 @@ routing:
   deep_threshold: 0.6       # 0..1 difficulty score that starts on the deep model
   second_look_below: 0.5    # critic coherence that triggers a second look
   check_above: 0.2          # turns scoring below this never wait for a grade
+  easy_think: false         # false = plainly easy turns skip the thinking phase
+# Care cues (care.py, care_cues.yaml): words that mark a message as needing
+# care by its stakes (health, money, legal, safety), however short. A hit
+# lifts the turn out of the plainly-easy band: thinking stays on and the reply
+# waits for its grade. Your own cues live in your memory folder; Aida may add
+# cues herself (applied at once, logged), only you can remove one.
 
 adapter_version: 0                  # Current LoRA adapter version (0 = base model)
 # mlx_model_path: "./models/your-model-mlx"   # Tier 2: MLX-converted model dir (not GGUF)
