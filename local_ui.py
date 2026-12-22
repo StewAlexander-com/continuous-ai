@@ -317,6 +317,10 @@ class App:
             answer = (self.session.chat(text, document=document, sources=sources, progress=progress,
                                         received_at=received_at)
                       if attached else self.session.chat(text))
+            # [EMERGENT] is a runtime-only audit marker: the transcript keeps
+            # it for session-end review, the screen never shows it.
+            from session import strip_emergent_markers_for_display
+            answer = strip_emergent_markers_for_display(answer)
             self.has_document |= attached
             if not body.get("voiceUI"):
                 return answer

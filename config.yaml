@@ -82,6 +82,8 @@ routing:
   # critic then uses the chat context size so both share it. "" = off.
   easy_model: ""
   easy_note: false          # true shows "[route: quick reply · <model>]" under easy replies
+  # easy_hint: replaces the short honesty note added (sent copy only) to turns
+  # the easy model answers; "" sends none. Default: session.EASY_HINT.
                             # (the route event logs the model either way)
   # Some runners ignore think=false for hybrid models, which then reason into
   # the visible reply. These models also get their own soft switch on easy

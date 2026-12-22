@@ -65,6 +65,23 @@ def extract_emergent_detail(text: str, *, max_chars: int = EMERGENT_DETAIL_MAX_C
 
 
 _EMERGENT_TAG_RE = re.compile(r"\[EMERGENT\]\s*", re.IGNORECASE)
+_EMERGENT_BRACKETED_RE = re.compile(r"\[EMERGENT\s*:\s*([^\]]*)\]", re.IGNORECASE)
+_EMERGENT_OPEN_RE = re.compile(r"\[EMERGENT\s*:\s*", re.IGNORECASE)
+_EMERGENT_BARE_RE = re.compile(r"(?m)^([ \t]*)EMERGENT\s*:\s*")
+
+
+def normalize_emergent_markers(text: str) -> str:
+    """Rewrite the marker forms models actually produce into the one the
+    runtime understands. Aida's prompt asks for a "[EMERGENT]" prefix; small
+    models also write "[EMERGENT: observation]", an unclosed "[EMERGENT:" or
+    a bare "EMERGENT:" at the start of a line (seen: gemma3:4b). Each becomes
+    "[EMERGENT] observation", so session-end detection keeps the observation
+    and display stripping removes the tag."""
+    if not text or "emergent" not in text.lower():
+        return text or ""
+    text = _EMERGENT_BRACKETED_RE.sub(lambda m: "[EMERGENT] " + m.group(1).strip(), text)
+    text = _EMERGENT_OPEN_RE.sub("[EMERGENT] ", text)
+    return _EMERGENT_BARE_RE.sub(lambda m: m.group(1) + "[EMERGENT] ", text)
 
 
 def strip_emergent_markers_for_display(text: str) -> str:
@@ -73,6 +90,7 @@ def strip_emergent_markers_for_display(text: str) -> str:
     Stored reply text keeps the markers for session-end detection; only the
     display path strips them so the tag never reads as wooden prose.
     """
+    text = normalize_emergent_markers(text)
     if not text or "[EMERGENT]" not in text.upper():
         return text or ""
     out = _EMERGENT_TAG_RE.sub("", text)
@@ -100,6 +118,13 @@ def _reply_stats(final, thinking_chars: int = 0) -> dict:
 
 
 _THINK_CLOSE = "</think>"
+
+
+EASY_HINT = ("[Runtime note for this quick reply: answer briefly and naturally. "
+             "Do not volunteer the time, the date or how long this session has "
+             "lasted unless asked. Do not state observations about yourself or "
+             "this session that the conversation does not support. No [EMERGENT] "
+             "line in quick replies.]")
 
 
 def strip_leaked_reasoning(text: str) -> str:
@@ -157,34 +182,41 @@ class _ThinkLeakFilter:
 class _EmergentStreamFilter:
     """Display-only: suppress the [EMERGENT] audit tag while streaming.
 
+    Also handles "[EMERGENT: observation]": the tag is dropped and so is the
+    bracket that closes it, leaving the observation as prose, which matches
+    how the "[EMERGENT] observation" form displays.
+
     Full reply text is accumulated separately for extract_emergent_detail /
     session-end flags — this filter never mutates stored content.
     """
     _TAG = "[EMERGENT]"
+    _OPEN = re.compile(r"\[EMERGENT(\]|\s*:)[ \t]*", re.IGNORECASE)
 
     def __init__(self, sink):
         self._sink = sink
         self._buf = ""
+        self._drop_close = False
 
     def __call__(self, tok: str) -> None:
         self._buf += tok
-        tag = self._TAG
         while True:
-            low = self._buf.upper()
-            idx = low.find(tag)
-            if idx >= 0:
-                if idx:
-                    self._emit(self._buf[:idx])
-                end = idx + len(tag)
-                while end < len(self._buf) and self._buf[end] in " \t":
-                    end += 1
-                self._buf = self._buf[end:]
+            m = self._OPEN.search(self._buf)
+            if m and m.end() < len(self._buf):
+                if m.start():
+                    self._emit(self._buf[:m.start()])
+                if m.group(1) != "]":
+                    self._drop_close = True
+                self._buf = self._buf[m.end():]
                 continue
-            # No complete tag — hold only a suffix that could still become one.
+            if m:   # tag at the very end: more spaces may follow, hold it
+                if m.start():
+                    self._emit(self._buf[:m.start()])
+                    self._buf = self._buf[m.start():]
+                return
+            # No complete tag: hold only a suffix that could still become one.
             hold = 0
-            max_hold = min(len(self._buf), len(tag) - 1)
-            for n in range(max_hold, 0, -1):
-                if tag.startswith(self._buf[-n:].upper()):
+            for n in range(min(len(self._buf), len(self._TAG) - 1), 0, -1):
+                if self._TAG[:-1].startswith(self._buf[-n:].upper()):
                     hold = n
                     break
             if hold:
@@ -196,19 +228,21 @@ class _EmergentStreamFilter:
                 self._emit(self._buf)
                 self._buf = ""
             return
+
+    def _emit(self, text: str) -> None:
+        if self._drop_close and "]" in text:
+            k = text.index("]")
+            text = text[:k] + text[k + 1:]
+            self._drop_close = False
+        if text:
+            self._sink(text)
+
     def flush(self) -> None:
         if self._buf:
-            # Incomplete tag fragment at EOS — emit as-is (rare); complete tags
-            # already stripped above.
             self._emit(strip_emergent_markers_for_display(self._buf))
-        self._buf = ""
-
-    def _emit(self, s: str) -> None:
-        if s:
-            try:
-                self._sink(s)
-            except Exception:
-                pass
+            self._buf = ""
+        if hasattr(self._sink, "flush"):
+            self._sink.flush()
 
 
 def _clip_summary_text(text: str, *, max_chars: int) -> str:
@@ -1073,6 +1107,16 @@ class ThreadSession:
             if isinstance(self.llm, OllamaBackend):
                 kw["think"] = False
         return kw
+
+    def _easy_hint(self) -> str | None:
+        """routing.easy_hint, appended to the sent copy of an easy turn when
+        the easy model answers. Small models follow Aida's long prompt less
+        reliably (seen: gemma3:4b volunteered a made-up session length and a
+        malformed [EMERGENT] tag), so the quick reply gets the few rules that
+        matter most, close to where it reads them."""
+        if not getattr(self, "_turn_easy", False):
+            return None
+        return getattr(self, "route_easy_hint", EASY_HINT) or None
 
     def _no_think_hint(self) -> str | None:
         """Soft switch appended to the sent user turn on a no-think turn, for
@@ -2790,6 +2834,7 @@ class ThreadSession:
         self._log_event("route", {"thread_id": getattr(self, "thread_id", None), **event})
         before = len(getattr(self, "_messages", []))
         self._turn_model = route.model if route.tier == "deep" else easy
+        self._turn_easy = bool(easy)
         # The easy model has no thinking phase: send it no think switch.
         self._turn_think = True if easy else think
         self._hold_critic = checked
@@ -2798,6 +2843,7 @@ class ThreadSession:
             answer = self._chat_turn(text, on_token, **kwargs)
         finally:
             self._turn_model = None
+            self._turn_easy = False
             self._turn_think = True
             self._hold_critic = False
         held, self._held_critic = self._held_critic, None
@@ -3157,7 +3203,7 @@ class ThreadSession:
         # Two-tier routing: a second look re-asks the deep model with exactly
         # this context (system prompt, memory, history, this turn).
         self._last_reply_window = list(window)
-        hint = self._no_think_hint()
+        hint = "\n".join(h for h in (self._easy_hint(), self._no_think_hint()) if h)
         if hint and window and window[-1].get("role") == "user":
             # Sent copy only: the transcript and memory keep the user's words.
             window = [*window[:-1], dict(window[-1], content=window[-1]["content"] + "\n" + hint)]
@@ -3266,6 +3312,7 @@ class ThreadSession:
 
         raw_len = len(response_text or "")
         response_text = strip_leaked_reasoning(response_text)
+        response_text = normalize_emergent_markers(response_text)
         stats = getattr(self, "_reply_stats", None) or {}
         stats["leaked_chars"] = raw_len - len(response_text or "")
         self._reply_stats = None
