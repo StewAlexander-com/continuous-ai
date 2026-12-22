@@ -74,6 +74,12 @@ routing:
   second_look_below: 0.5    # critic coherence that triggers a second look
   check_above: 0.2          # turns scoring below this never wait for a grade
   easy_think: false         # false = plainly easy turns skip the thinking phase
+  # Plainly easy turns can go to a small model with no thinking phase. Useful
+  # because some models ignore think=false (Ollama issue #17292: qwen3:30b).
+  # Set it to base_model (the critic) to reuse the copy already loaded; the
+  # critic then uses the chat context size so both share it. "" = off.
+  easy_model: ""
+  easy_note: true           # show "[route: quick reply · <model>]" under easy replies
   # Some runners ignore think=false for hybrid models, which then reason into
   # the visible reply. These models also get their own soft switch on easy
   # turns (sent copy only), and any leaked reasoning is always stripped.

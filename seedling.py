@@ -2172,6 +2172,12 @@ def build_chat_session(config: dict, fresh=False, signals=False):
         background_max_deferral_s=config.get("background_max_deferral_s", 120.0),
         background_num_predict=config.get("background_num_predict", 512),
     )
+    apply_routing_config(session, config)
+    return session, mcm, llm
+
+
+def apply_routing_config(session, config: dict) -> None:
+    """Copy the routing block of config onto a session (routing.py, care.py)."""
     # Two-tier routing (routing.py). Off unless routing.deep_model is set.
     routing_cfg = config.get("routing") or {}
     session.deep_model = (str(routing_cfg.get("deep_model") or "")).strip() or None
@@ -2179,10 +2185,18 @@ def build_chat_session(config: dict, fresh=False, signals=False):
     session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
     session.route_check_above = float(routing_cfg.get("check_above", 0.2))
     session.route_easy_think = bool(routing_cfg.get("easy_think", False))
+    session.route_easy_model = (str(routing_cfg.get("easy_model") or "")).strip() or None
+    session.route_easy_note = bool(routing_cfg.get("easy_note", True))
+    if session.deep_model and session.route_easy_model and \
+            session.route_easy_model == config.get("base_model"):
+        # Easy replies and grading share one loaded copy of the model.
+        import critic as _critic
+        ctx = (config.get("chat_options") or {}).get("num_ctx")
+        if ctx:
+            _critic.NUM_CTX = max(int(ctx), _critic.NUM_CTX)
     session.route_no_think_hint = str(routing_cfg.get("no_think_hint", "/no_think") or "")
     session.route_no_think_models = tuple(
         str(m).lower() for m in routing_cfg.get("no_think_models", ["qwen3:", "qwen3-"]))
-    return session, mcm, llm
 
 
 def _cmd_chat_body(config: dict, fresh: bool = False) -> None:

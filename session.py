@@ -1085,6 +1085,11 @@ class ThreadSession:
         model = (self._reply_model() or "").lower()
         return hint if hint and any(model.startswith(p) for p in prefixes) else None
 
+    def _easy_model(self) -> str | None:
+        """routing.easy_model, or None when unset or the same as model_name."""
+        easy = (getattr(self, "route_easy_model", None) or "").strip()
+        return easy if easy and easy != self.model_name else None
+
     def _deep_model(self) -> str | None:
         """The configured deep tier, or None when routing is off."""
         deep = (getattr(self, "deep_model", None) or "").strip()
@@ -2732,11 +2737,18 @@ class ThreadSession:
         # with any sign of difficulty or stakes keeps thinking on.
         think = not (route.tier == "fast" and not checked
                      and not getattr(self, "route_easy_think", False))
-        self._log_event("route", {"thread_id": getattr(self, "thread_id", None),
-                                  **route.as_event(), "checked": checked, "think": think})
+        # A plainly easy turn may go to routing.easy_model instead: a small
+        # model with no thinking phase (by default the critic's, already
+        # loaded). Needed because some models ignore think=false.
+        easy = self._easy_model() if (route.tier == "fast" and not checked) else None
+        event = {**route.as_event(), "checked": checked, "think": think}
+        if easy:
+            event.update(tier="easy", model=easy)
+        self._log_event("route", {"thread_id": getattr(self, "thread_id", None), **event})
         before = len(getattr(self, "_messages", []))
-        self._turn_model = route.model if route.tier == "deep" else None
-        self._turn_think = think
+        self._turn_model = route.model if route.tier == "deep" else easy
+        # The easy model has no thinking phase: send it no think switch.
+        self._turn_think = True if easy else think
         self._hold_critic = checked
         self._held_critic = None
         try:
@@ -2752,6 +2764,13 @@ class ThreadSession:
             return answer          # recall, corrections and other runtime replies
         if route.tier == "deep":
             note = "\n\n" + routing.deep_note(route)
+            if on_token:
+                on_token(note)
+            return answer + note
+        if easy:
+            if not getattr(self, "route_easy_note", True):
+                return answer
+            note = "\n\n" + routing.easy_note(easy)
             if on_token:
                 on_token(note)
             return answer + note

@@ -130,6 +130,11 @@ def deep_note(route: Route) -> str:
     return f"[route: deep model {route.model} · {why}]"
 
 
+def easy_note(model: str) -> str:
+    """One-line receipt under a plainly easy reply from the easy model."""
+    return f"[route: quick reply · {model}]"
+
+
 def second_look_header(model: str, score: float) -> str:
     return (f"[route: second look by {model} · the self-check scored the "
             f"quick reply {score:.2f}]")
