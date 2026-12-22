@@ -407,14 +407,14 @@ def test_easy_turn_goes_to_the_easy_model_and_says_so():
     s.route_easy_model = EASY
     out = s.chat("hello there")
     assert seen == [EASY], seen
-    assert out == "Hi!\n\n[route: quick reply · gemma3:4b]", out
+    assert out == "Hi!", "no receipt by default"
     assert THINKS == [None], "the easy model gets no think switch"
     route = _events(s, "route")[0]
     assert route["tier"] == "easy" and route["model"] == EASY, route
     assert s._messages[-1]["content"] == "Hi!", "the receipt is not stored as her words"
     assert ("chat", EASY) in s.calls, "timing log names the easy model"
     assert s._turn_model is None and s._turn_think is True
-    print("ok: a plainly easy turn is answered by the easy model, labelled and logged")
+    print("ok: a plainly easy turn is answered by the easy model and logged")
 
 
 def test_easy_model_never_takes_uncertain_care_or_deep_turns():
@@ -443,13 +443,13 @@ def test_easy_model_off_or_same_as_chat_model():
     print("ok: with no separate easy model, easy turns use the chat model without thinking")
 
 
-def test_easy_note_can_be_turned_off():
+def test_easy_note_can_be_turned_on():
     _models({EASY: "Hi!"})
     s = _session()
     s.route_easy_model = EASY
-    s.route_easy_note = False
-    assert s.chat("hello there") == "Hi!"
-    print("ok: routing.easy_note: false hides the quick-reply receipt")
+    s.route_easy_note = True
+    assert s.chat("hello there") == "Hi!\n\n[route: quick reply · gemma3:4b]"
+    print("ok: routing.easy_note: true shows the quick-reply receipt")
 
 
 def test_config_wires_routing_and_aligns_the_shared_critic_context():

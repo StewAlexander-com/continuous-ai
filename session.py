@@ -2768,7 +2768,7 @@ class ThreadSession:
                 on_token(note)
             return answer + note
         if easy:
-            if not getattr(self, "route_easy_note", True):
+            if not getattr(self, "route_easy_note", False):
                 return answer
             note = "\n\n" + routing.easy_note(easy)
             if on_token:

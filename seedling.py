@@ -2186,7 +2186,7 @@ def apply_routing_config(session, config: dict) -> None:
     session.route_check_above = float(routing_cfg.get("check_above", 0.2))
     session.route_easy_think = bool(routing_cfg.get("easy_think", False))
     session.route_easy_model = (str(routing_cfg.get("easy_model") or "")).strip() or None
-    session.route_easy_note = bool(routing_cfg.get("easy_note", True))
+    session.route_easy_note = bool(routing_cfg.get("easy_note", False))
     if session.deep_model and session.route_easy_model and \
             session.route_easy_model == config.get("base_model"):
         # Easy replies and grading share one loaded copy of the model.
