@@ -170,9 +170,11 @@ main{padding:16px}
 #system .card {padding:20px;margin:16px 0}
 #system summary,#system a {color:#86cfff}
 #system summary {font-weight:600}
-#system details p,#modelHint,#previousPair {font-size:15px;color:var(--muted);margin:14px 0}
-#currentPair {margin-top:6px;color:var(--mint)}
+#system details p,#modelHint,#previousPair,#routingHint {font-size:15px;color:var(--muted);margin:14px 0}
+#currentPair,#routingStatus {margin-top:6px;color:var(--mint)}
 #system .grid label {min-width:0;margin:16px 0 8px}
+#system .check {display:flex;align-items:center;gap:8px;margin:12px 0 0}
+#system .check input {width:auto;margin:0}
 #system label small {font-size:14px;margin:0}
 .modelActions {display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #modelResult:not(:empty),#pullStatus:not(:empty) {margin-top:14px;color:var(--mint)}
