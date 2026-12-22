@@ -193,7 +193,13 @@ class App:
             if not (isinstance(previous, list) and len(previous) == 2
                     and all(isinstance(m, str) for m in previous)):
                 previous = None
+            routing = self.cfg.get("routing") or {}
+            memory = bootstrap.total_memory_gib()
             return dict(info, previous_models=previous,
+                        routing=dict(deep_model=(routing.get("deep_model") or "").strip(),
+                                     easy_model=(routing.get("easy_model") or "").strip()),
+                        memory_GiB=round(memory) if memory else None,
+                        routing_min_GiB=bootstrap.ROUTING_MIN_GIB,
                         download=self.download.state if self.download else None,
                         document_limit=self.document_limit, document_formats=_FORMATS,
                         review_id=self.review_job.id if self.review_job else None,
@@ -222,6 +228,15 @@ class App:
                 raise ValueError("End the current conversation before changing models.")
             previous = bootstrap.save_models(chat, review, on_saved=self.finish)
             self.cfg.update(model_name=chat, base_model=review, previous_models=previous)
+            return self.call({"action": "doctor"})
+        if action == "routing":
+            deep, easy = model_setup.require_routing(self.cfg, body)
+            if self.session and body.get("confirmed") is not True:
+                raise ValueError("End the current conversation before changing routing.")
+            routing = {"deep_model": deep, "easy_model": easy}
+            bootstrap.save_models(self.cfg["model_name"], self.cfg["base_model"],
+                                  on_saved=self.finish, routing=routing)
+            self.cfg["routing"] = dict(self.cfg.get("routing") or {}, **routing)
             return self.call({"action": "doctor"})
         if action == "finish":
             self.finish()
