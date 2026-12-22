@@ -406,7 +406,7 @@ def _handle_help_command() -> None:
         "  :model             list models on the active backend",
         "  :model 2           switch by number from the list",
         "  :model <name>      switch by exact model id/tag",
-        "  :deep <question>   answer this one with the deep model (routing.deep_model)",
+        "  :deep <question>   optional: force the deep model (Aida routes on her own)",
         "  :care              list care cues; :care add <term> [category] / :care remove <term>",
         "  :read <path>       attach a local file, PDF, DOCX, or list a directory",
         *format_help_lines(),

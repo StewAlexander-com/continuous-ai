@@ -54,8 +54,10 @@ base_model: "gemma3:4b"
 
 # --- Two-tier routing (routing.py) ---
 # Fast model (model_name) by default; a slower, stronger deep model only when
-# needed. OFF unless deep_model is set (and differs from model_name).
-#   * ':deep <question>' or an attached document -> deep model
+# needed. OFF unless deep_model is set (and differs from model_name). Routing
+# is automatic: users never need a command. ':deep <question>' is only an
+# optional override for when the user wants to be sure.
+#   * an attached document (or the ':deep' override) -> deep model
 #   * otherwise a model-free difficulty score (length, reasoning cues, several
 #     questions, code); score >= deep_threshold -> deep model
 #   * an UNCERTAIN fast reply (score >= check_above) waits for its critic grade;
