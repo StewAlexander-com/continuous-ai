@@ -32,7 +32,7 @@ Setup and successful upgrades refresh matching shortcuts without adding pins. If
 
 Follow [Upgrade Aida](../README.md#upgrade-aida). Always select a trusted installation. The preview shows what Aida will copy. Personal settings can contain local API keys, and logs can contain private conversations.
 
-- The upgrade copies the standard database, named profiles, logs, snapshots, deliberation and correction records. It carries over `config.local.yaml` and common older preferences for models, language model settings, voice, theme, document memory and search. Check any other edits you made directly in `config.yaml` against the new defaults.
+- The upgrade copies the standard database, named profiles, logs, snapshots, deliberation and correction records. Each profile's care cues travel with its database. It carries over `config.local.yaml` and common older preferences for models, language model settings, voice, theme, document memory and search, plus any routing settings that differ from the new defaults. Check any other edits you made directly in `config.yaml` against the new defaults.
 - The previous folder remains your fallback. Code, virtual environments, `.env`, trained adapters, training data and optional voice binaries stay there. Reinstall optional voice support in the new folder if needed. Ollama keeps its own model library.
 - If you use a separate `SEEDLING_DB_PATH`, back it up and make a separate copy before starting the new version. Point the new launcher at the copy. The folder wizard stops when this environment variable is set.
 - For a Git checkout updated in place, back up the profile **before** updating, run ordinary setup again and press Enter to keep the models. Skip the copy wizard.
@@ -50,6 +50,10 @@ A failed model settings write leaves the conversation open. If ending the conver
 For an offline check with dependencies installed, run `python -m unittest -v test_upgrades test_upgrade_hardening` in the project environment. The tests create temporary installations, interrupt child processes at each move and check recovery, including a second failure during rollback. They simulate storage errors and unavailable models. They do not simulate physical power loss or hardware failure.
 
 Model choices apply to the installation, including named profiles. Test a new tag before saving. The test checks that a model returns text, without evaluating answer quality. The previous pair can be loaded again while those models are installed. The wizard never deletes a model. A stopped download may leave partial data in Ollama.
+
+## Faster replies with routing
+
+On a Mac with 32 GB or more, choose option **2b** in setup to turn on two-tier routing: `qwen3:30b-a3b` answers most turns, `gemma3:4b` (already used for review) gives quick replies to plainly easy messages, and `qwen3.8:27b` (about 19 GB) answers hard questions. Setup offers to download any routing model that is missing; if you decline, Aida answers those turns with the chat model and says so. Aida picks the model for each message herself. `:deep <question>` is an optional override. Routing settings live under `routing:` in `config.local.yaml`; see `config.yaml` for every option.
 
 ## Start with a smaller model
 
