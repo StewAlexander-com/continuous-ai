@@ -543,6 +543,77 @@ def test_unknown_model_list_never_blocks_routing():
     print("ok: when the model list is unavailable, routing proceeds as configured")
 
 
+def test_every_marker_form_is_normalized_and_never_displayed():
+    cases = {
+        "[EMERGENT: the clock says 3:52] Hi there.": "[EMERGENT] the clock says 3:52 Hi there.",
+        "[emergent:odd] ok": "[EMERGENT] odd ok",
+        "EMERGENT: something odd\nHello.": "[EMERGENT] something odd\nHello.",
+        "[EMERGENT] already fine": "[EMERGENT] already fine",
+        "an emergent property of systems": "an emergent property of systems",
+    }
+    for raw, want in cases.items():
+        assert S.normalize_emergent_markers(raw) == want, (raw, S.normalize_emergent_markers(raw))
+        shown = S.strip_emergent_markers_for_display(raw)
+        assert "EMERGENT" not in shown.upper() or "emergent property" in shown, shown
+    assert S.extract_emergent_detail(S.normalize_emergent_markers(
+        "[EMERGENT: the user renamed me] Hi")).startswith("the user renamed me")
+    print("ok: every marker form models write is normalized, kept for review, and hidden")
+
+
+def test_streamed_bracketed_marker_is_hidden():
+    shown = []
+    f = S._EmergentStreamFilter(shown.append)
+    for tok in ["Hi. [EMERG", "ENT: odd ", "thing] ", "Bye."]:
+        f(tok)
+    f.flush()
+    assert "".join(shown) == "Hi. odd thing Bye.", "".join(shown)
+    shown2 = []
+    f2 = S._EmergentStreamFilter(shown2.append)
+    for tok in ["[EMER", "GENT] note", "\nHello [x]"]:
+        f2(tok)
+    f2.flush()
+    assert "".join(shown2) == "note\nHello [x]", "".join(shown2)
+    print("ok: streamed [EMERGENT: ...] loses its tag and closing bracket, other brackets kept")
+
+
+def test_stored_reply_keeps_a_canonical_marker():
+    _models({EASY: "[EMERGENT: odd] Hi!"})
+    s = _session()
+    s.route_easy_model = EASY
+    s.chat("hello there")
+    assert s._messages[-1]["content"] == "[EMERGENT] odd Hi!", s._messages[-1]
+    print("ok: the transcript stores the marker in the form session-end review reads")
+
+
+def test_easy_replies_get_the_honesty_note_and_others_do_not():
+    import ollama
+    sent = []
+    _models({EASY: "Hi!", FAST: "ok"})
+    orig = ollama.chat
+
+    def spy(model, messages, stream=False, **kw):
+        sent.append((model, messages[-1]["content"]))
+        return orig(model, messages, stream=stream, **kw)
+    ollama.chat = spy
+    s = _session(scores=[0.9])
+    s.route_easy_model = EASY
+    s.chat("hello there")
+    s.chat(MID)
+    s._join_critic(timeout=5)
+    (m1, easy_msg), (m2, fast_msg) = sent
+    assert m1 == EASY and easy_msg.startswith("hello there\n[Runtime note for this quick reply")
+    assert "how long this session has lasted" in easy_msg
+    assert m2 == FAST and fast_msg == MID, "only the easy model gets the note"
+    assert s._messages[1]["content"] == "hello there", "the transcript keeps the user's words"
+    s2 = _session()
+    s2.route_easy_model = EASY
+    s2.route_easy_hint = ""
+    sent.clear()
+    s2.chat("hello there")
+    assert sent[-1][1] == "hello there", "easy_hint: '' sends no note"
+    print("ok: quick replies carry the honesty note (sent copy only); other turns do not")
+
+
 def test_manual_deep_uses_deep_model_and_says_so():
     seen = _models({DEEP: "deep reply"})
     s = _session()

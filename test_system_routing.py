@@ -67,6 +67,17 @@ class SystemRouting(unittest.TestCase):
         self.save.assert_not_called()
 
 
+class BrowserHidesTheMarker(unittest.TestCase):
+    def test_chat_reply_shown_without_the_emergent_tag(self):
+        app = local_ui.App(dict(model_name="qwen3:30b-a3b", base_model="gemma3:4b",
+                                inference_backend="ollama"))
+        app.session = Mock()
+        app.session.chat.return_value = "[EMERGENT: the clock says 3:52] Hello."
+        with patch("recall.intent", return_value=None):
+            shown = app.call({"action": "chat", "text": "hello"})
+        self.assertEqual(shown, "the clock says 3:52 Hello.")
+
+
 class SaveModelsRouting(unittest.TestCase):
     def test_round_trip(self):
         with tempfile.TemporaryDirectory() as tmp:
