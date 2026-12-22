@@ -50,6 +50,49 @@ def installed(cfg):
         return [item["id"] for item in r.json()["data"]]
 
 
+ROUTING_MIN_GIB = 32
+
+
+def total_memory_gib():
+    """Total memory in GiB, or None if it cannot be read."""
+    try:
+        import psutil
+        return psutil.virtual_memory().total / 2**30
+    except (ImportError, OSError):
+        return None
+
+
+def routing_summary(cfg):
+    r = cfg.get("routing") or {}
+    deep, easy = (r.get("deep_model") or "").strip(), (r.get("easy_model") or "").strip()
+    if not deep:
+        return "off"
+    return "on (deep " + deep + (", quick replies " + easy if easy else "") + ")"
+
+
+def ensure_routing_models(routing, names, cfg):
+    """Offer to download configured routing models that are missing. Declining
+    never stops setup: Aida answers with the chat model until they are
+    installed, and says so."""
+    if not (routing.get("deep_model") or "").strip():
+        return
+    for role, label in (("deep_model", "deep model"), ("easy_model", "quick-reply model")):
+        tag = (routing.get(role) or "").strip()
+        if not tag or available(tag, names):
+            continue
+        if tag.startswith("-") or any(c.isspace() for c in tag):
+            raise ValueError("Check routing." + role + " in local settings")
+        if cfg["inference_backend"] != "ollama":
+            print("Load " + tag + " (" + label + ") on the configured server to use it.")
+            continue
+        print("Routing " + label + " " + tag + " is not installed. Free GiB:",
+              shutil.disk_usage(ROOT).free // 2**30)
+        if sys.stdin.isatty() and input("Download " + tag + "? [y/N] ").lower() == "y":
+            subprocess.run(["ollama", "pull", tag], check=True)
+        else:
+            print("Not downloaded. Aida uses " + cfg["model_name"] + " for those turns until it is.")
+
+
 def available(tag, names):
     return tag in names or (":" not in tag and tag + ":latest" in names)
 
@@ -78,8 +121,11 @@ def diagnostics(cfg):
     return report
 
 
-def save_models(chat, review, path=BASE, *, on_saved=None):
-    """Prepare both writes before ending chat, including a byte-exact fallback."""
+def save_models(chat, review, path=BASE, *, on_saved=None, routing=None):
+    """Prepare both writes before ending chat, including a byte-exact fallback.
+
+    routing, when given, is merged into the local routing settings
+    (deep_model, easy_model)."""
     import tempfile
     from upgrade import _lock, _write
     from contextlib import ExitStack
@@ -94,6 +140,8 @@ def save_models(chat, review, path=BASE, *, on_saved=None):
         data = yaml.safe_load(original) if original else {}
         previous = [current["model_name"], current["base_model"]]
         data = dict(data or {}, model_name=chat, base_model=review)
+        if routing:
+            data["routing"] = dict(data.get("routing") or {}, **routing)
         if previous != [chat, review]:
             data["previous_models"] = previous
         body = (localconfig.HEADER + "\n" + yaml.safe_dump(data, sort_keys=False)).encode()
@@ -149,18 +197,27 @@ def prepare(cfg, choose=False):
                     time.sleep(0.5)
     names = installed(cfg)
     chat, review = cfg["model_name"], cfg["base_model"]
+    routing = None
     if choose:
         info = diagnostics(cfg)
         print("Available memory (GiB):", info["available_RAM_GiB"], " Free disk (GiB):", info["free_GiB"])
         print("Installed:", ", ".join(names) or "none")
         print("1  Lightweight: llama3.2 for both roles (lower resource use, may be less capable)")
         print("2  Standard: qwen3:30b-a3b + gemma3:4b (large download if missing)")
+        total = total_memory_gib()
+        if total is None or total >= ROUTING_MIN_GIB:
+            print("2b Standard with routing: also qwen3.8:27b for hard questions, gemma3:4b for"
+                  " quick replies (about 19 GB more; needs %d GB+ memory)" % ROUTING_MIN_GIB)
         print("3  Installed model    4  Custom pair    Enter  Keep current:", chat, review)
+        print("   Routing:", routing_summary(cfg))
         answer = input("Choose 1–4, or q to cancel: ").strip()
         if answer == "1":
             chat = review = "llama3.2"
         elif answer == "2":
             chat, review = "qwen3:30b-a3b", "gemma3:4b"
+        elif answer.lower() == "2b" and (total is None or total >= ROUTING_MIN_GIB):
+            chat, review = "qwen3:30b-a3b", "gemma3:4b"
+            routing = {"deep_model": "qwen3.8:27b", "easy_model": "gemma3:4b"}
         elif answer == "3":
             chat = review = input("Exact installed name: ").strip()
             if chat not in names:
@@ -180,8 +237,9 @@ def prepare(cfg, choose=False):
             if not sys.stdin.isatty() or input("Download " + tag + "? [y/N] ").lower() != "y":
                 raise ValueError("No download started. Run setup to choose another model.")
             subprocess.run(["ollama", "pull", tag], check=True)
+    ensure_routing_models(dict(cfg.get("routing") or {}, **(routing or {})), names, cfg)
     if choose and answer:
-        save_models(chat, review)
+        save_models(chat, review, routing=routing)
 
 
 def main(argv):
