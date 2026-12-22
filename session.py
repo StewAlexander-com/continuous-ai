@@ -988,6 +988,17 @@ class ThreadSession:
         background work stay on model_name, the fast home model."""
         return getattr(self, "_turn_model", None) or self.model_name
 
+    def _reply_kwargs(self) -> dict:
+        """_chat_kwargs plus think=False on a plainly easy routed turn. Ollama
+        rejects think for models without a thinking phase, so every caller
+        retries with _chat_kwargs() on failure."""
+        kw = self._chat_kwargs()
+        if getattr(self, "_turn_think", True) is False:
+            from llm import OllamaBackend
+            if isinstance(self.llm, OllamaBackend):
+                kw["think"] = False
+        return kw
+
     def _deep_model(self) -> str | None:
         """The configured deep tier, or None when routing is off."""
         deep = (getattr(self, "deep_model", None) or "").strip()
@@ -2595,6 +2606,12 @@ class ThreadSession:
             always and never wait.
         """
         import routing
+        import care
+        reply = care.command(user_input)
+        if reply is not None:
+            self._log_event("care_command", {"thread_id": getattr(self, "thread_id", None),
+                                             "command": user_input.strip()[:80]})
+            return reply
         text, manual = routing.split_manual(user_input)
         deep = self._deep_model()
         if manual and not deep:
@@ -2610,25 +2627,37 @@ class ThreadSession:
         if not document and recall.intent(text):
             return self._chat_turn(text, on_token, **kwargs)   # local lookup, no model
         attached = bool(document or sources) or "[USER-ATTACHED FILE:" in text
+        try:
+            care_hits = care.hits(text)
+        except Exception as e:          # a broken list must never cost care silently
+            logger.error(f"care cues unavailable: {e}")
+            care_hits = [("care list unreadable", "other")]
         route = routing.choose(
             text, fast_model=self.model_name, deep_model=deep,
             threshold=float(getattr(self, "route_deep_threshold", 0.6)),
-            attached=attached, manual=manual)
+            attached=attached, manual=manual, care=care_hits)
         # Only an UNCERTAIN fast turn waits for its grade. Plainly easy turns
         # (score below routing.check_above) are graded in the background as
         # always, so they pay zero added latency for routing.
         checked = (route.tier == "fast" and not attached
                    and route.score >= float(getattr(self, "route_check_above", 0.2)))
+        # Care dial: a plainly easy turn (fast, not checked) answers without
+        # the thinking phase unless routing.easy_think is true. Everything
+        # with any sign of difficulty or stakes keeps thinking on.
+        think = not (route.tier == "fast" and not checked
+                     and not getattr(self, "route_easy_think", False))
         self._log_event("route", {"thread_id": getattr(self, "thread_id", None),
-                                  **route.as_event(), "checked": checked})
+                                  **route.as_event(), "checked": checked, "think": think})
         before = len(getattr(self, "_messages", []))
         self._turn_model = route.model if route.tier == "deep" else None
+        self._turn_think = think
         self._hold_critic = checked
         self._held_critic = None
         try:
             answer = self._chat_turn(text, on_token, **kwargs)
         finally:
             self._turn_model = None
+            self._turn_think = True
             self._hold_critic = False
         held, self._held_critic = self._held_critic, None
         messages = getattr(self, "_messages", [])
@@ -3003,7 +3032,7 @@ class ThreadSession:
                 reply_progress("Waiting for model")
             try:
                 stream = self.llm.chat(
-                    model=self._reply_model(), messages=window, stream=True, **self._chat_kwargs()
+                    model=self._reply_model(), messages=window, stream=True, **self._reply_kwargs()
                 )
                 # Some compatible servers return a complete response even
                 # when streaming was requested.
@@ -3056,7 +3085,15 @@ class ThreadSession:
                 resp = self.llm.chat(model=self._reply_model(), messages=window, **self._chat_kwargs())
                 response_text = resp["message"]["content"]
         else:
-            response = self.llm.chat(model=self._reply_model(), messages=window, **self._chat_kwargs())
+            try:
+                response = self.llm.chat(model=self._reply_model(), messages=window,
+                                         **self._reply_kwargs())
+            except Exception as e:
+                if "think" not in self._reply_kwargs():
+                    raise
+                logger.error(f"reply without thinking failed, retrying with it: {e}")
+                response = self.llm.chat(model=self._reply_model(), messages=window,
+                                         **self._chat_kwargs())
             response_text = response["message"]["content"]
 
         # --- MID-RESPONSE SELF-ANNOTATION (Feature 2, opt-in) ---

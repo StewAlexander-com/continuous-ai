@@ -15,8 +15,16 @@ import uuid
 if "ollama" not in sys.modules:
     sys.modules["ollama"] = types.ModuleType("ollama")
 
+import tempfile
+from pathlib import Path
+
+import care
 import routing
 import session as S
+
+# Never touch a real profile's care list from tests.
+_CARE_FILE = Path(tempfile.mkdtemp()) / "care_cues.yaml"
+care.personal_path = lambda: _CARE_FILE
 
 FAST, DEEP = "fast:1", "deep:2"
 MID = "why is that"          # score 0.2: fast, but uncertain enough to check
@@ -113,12 +121,20 @@ def _session(deep=DEEP, scores=(0.9,), noise=False):
     return s
 
 
-def _models(replies):
-    """Fake ollama.chat: records the model of every call; reply text per model."""
+THINKS = []
+
+
+def _models(replies, reject_think=False):
+    """Fake ollama.chat: records the model of every call; reply text per model.
+    THINKS records the think value each call carried (None = not sent)."""
     import ollama
     seen = []
+    THINKS.clear()
 
     def chat(model, messages, stream=False, **kw):
+        if reject_think and "think" in kw:
+            raise RuntimeError("model does not support thinking")
+        THINKS.append(kw.get("think"))
         seen.append(model)
         text = replies[model]
         if stream:
@@ -229,6 +245,76 @@ def test_uncertain_turn_is_checked():
     assert _events(s, "route")[0]["checked"] is True
     assert _events(s, "route_check"), "an uncertain turn waits for its grade"
     print("ok: an uncertain fast turn is checked before it returns")
+
+
+def test_easy_turn_skips_thinking():
+    _models({FAST: "hi!"})
+    s = _session()
+    s.chat("hello there")
+    assert THINKS == [False], THINKS
+    assert _events(s, "route")[0]["think"] is False
+    assert s._turn_think is True, "the dial resets after the turn"
+    print("ok: a plainly easy turn answers without the thinking phase")
+
+
+def test_easy_turn_streamed_also_skips_thinking():
+    _models({FAST: "hi|!"})
+    s = _session()
+    s.chat("hello there", on_token=lambda t: None)
+    assert THINKS == [False], THINKS
+    print("ok: the streamed reply path also skips thinking on easy turns")
+
+
+def test_uncertain_and_deep_turns_keep_thinking():
+    _models({FAST: "ok", DEEP: "deep"})
+    s = _session(scores=[0.9])
+    s.chat(MID)
+    s.chat(":deep hello")
+    s._join_critic(timeout=5)
+    assert THINKS == [None, None], THINKS
+    print("ok: uncertain and deep turns keep the thinking phase")
+
+
+def test_care_cue_turns_keep_thinking_and_are_checked():
+    seen = _models({FAST: "careful", DEEP: "unused"})
+    s = _session(scores=[0.9])
+    s.chat("is this mole cancer")
+    route = _events(s, "route")[0]
+    assert route["tier"] == "fast" and route["checked"] is True and route["think"] is True, route
+    assert any(r.startswith("care · health") for r in route["reasons"]), route
+    assert THINKS == [None] and seen == [FAST]
+    print("ok: a short high-stakes message keeps thinking on and waits for its grade")
+
+
+def test_easy_think_setting_turns_it_back_on():
+    _models({FAST: "hi"})
+    s = _session()
+    s.route_easy_think = True
+    s.chat("hello there")
+    assert THINKS == [None], THINKS
+    print("ok: routing.easy_think: true keeps thinking on every turn")
+
+
+def test_model_without_thinking_falls_back():
+    _models({FAST: "plain"}, reject_think=True)
+    s = _session()
+    assert s.chat("hello there") == "plain"
+    s2 = _session()
+    _models({FAST: "pla|in"}, reject_think=True)
+    assert s2.chat("hello there", on_token=lambda t: None) == "plain"
+    print("ok: a model that rejects think=False still answers (retried without it)")
+
+
+def test_care_commands_never_reach_the_model():
+    seen = _models({FAST: "x"})
+    s = _session()
+    out = s.chat(":care add sublet legal")
+    assert "added" in out and seen == [], (out, seen)
+    assert ("sublet", "legal") in care.hits("can I sublet?")
+    assert seen == [] and "removed" in s.chat(":care remove sublet")
+    off = _session(deep=None)
+    assert off.chat(":care").startswith("[care:"), "works with routing off too"
+    print("ok: :care commands are handled by the runtime, never sent to the model")
 
 
 def test_manual_deep_uses_deep_model_and_says_so():
