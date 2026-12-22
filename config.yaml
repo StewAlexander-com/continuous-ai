@@ -74,6 +74,11 @@ routing:
   second_look_below: 0.5    # critic coherence that triggers a second look
   check_above: 0.2          # turns scoring below this never wait for a grade
   easy_think: false         # false = plainly easy turns skip the thinking phase
+  # Some runners ignore think=false for hybrid models, which then reason into
+  # the visible reply. These models also get their own soft switch on easy
+  # turns (sent copy only), and any leaked reasoning is always stripped.
+  no_think_hint: "/no_think"
+  no_think_models: ["qwen3:", "qwen3-"]   # name prefixes; qwen3.6/3.8 not included
 # Care cues (care.py, care_cues.yaml): words that mark a message as needing
 # care by its stakes (health, money, legal, safety), however short. A hit
 # lifts the turn out of the plainly-easy band: thinking stays on and the reply

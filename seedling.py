@@ -2179,6 +2179,9 @@ def build_chat_session(config: dict, fresh=False, signals=False):
     session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
     session.route_check_above = float(routing_cfg.get("check_above", 0.2))
     session.route_easy_think = bool(routing_cfg.get("easy_think", False))
+    session.route_no_think_hint = str(routing_cfg.get("no_think_hint", "/no_think") or "")
+    session.route_no_think_models = tuple(
+        str(m).lower() for m in routing_cfg.get("no_think_models", ["qwen3:", "qwen3-"]))
     return session, mcm, llm
 
 

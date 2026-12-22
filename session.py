@@ -79,6 +79,61 @@ def strip_emergent_markers_for_display(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", out).lstrip("\n")
 
 
+_THINK_CLOSE = "</think>"
+
+
+def strip_leaked_reasoning(text: str) -> str:
+    """Remove reasoning a model wrote into its visible reply.
+
+    With thinking turned off, some hybrid models (seen: qwen3:30b-a3b on
+    Ollama's MLX runner) still reason, but into the reply itself, ending with
+    a bare </think>. Private reasoning must never reach the user, the
+    transcript or memory, so everything up to the last </think> is dropped.
+    No genuine reply contains that tag."""
+    if not text:
+        return text
+    idx = text.lower().rfind(_THINK_CLOSE)
+    if idx < 0:
+        return text
+    return text[idx + len(_THINK_CLOSE):].lstrip()
+
+
+class _ThinkLeakFilter:
+    """Display-only: hold streamed text until it is known not to be leaked
+    reasoning. Used only on turns that asked for no thinking. Releases the
+    held text when a </think> arrives (dropping what came before it), once
+    the reply has clearly started without one, or at the end of the stream."""
+
+    def __init__(self, sink, hold_chars: int = 6000):
+        self._sink = sink
+        self._buf = ""
+        self._hold = hold_chars
+        self._open = False
+
+    def __call__(self, tok: str) -> None:
+        if self._open:
+            self._sink(tok)
+            return
+        self._buf += tok
+        idx = self._buf.lower().rfind(_THINK_CLOSE)
+        if idx >= 0:
+            rest = self._buf[idx + len(_THINK_CLOSE):].lstrip()
+            self._buf, self._open = "", True
+            if rest:
+                self._sink(rest)
+        elif len(self._buf) > self._hold:
+            self._open = True
+            self._sink(self._buf)
+            self._buf = ""
+
+    def flush(self) -> None:
+        if not self._open and self._buf:
+            self._sink(strip_leaked_reasoning(self._buf))
+        self._buf, self._open = "", True
+        if hasattr(self._sink, "flush"):
+            self._sink.flush()
+
+
 class _EmergentStreamFilter:
     """Display-only: suppress the [EMERGENT] audit tag while streaming.
 
@@ -998,6 +1053,17 @@ class ThreadSession:
             if isinstance(self.llm, OllamaBackend):
                 kw["think"] = False
         return kw
+
+    def _no_think_hint(self) -> str | None:
+        """Soft switch appended to the sent user turn on a no-think turn, for
+        models that obey one (Qwen 3 hybrids: '/no_think'). think=False alone
+        is not honored by every runner; the leak guard covers the rest."""
+        if getattr(self, "_turn_think", True) is not False:
+            return None
+        hint = getattr(self, "route_no_think_hint", "/no_think")
+        prefixes = getattr(self, "route_no_think_models", ("qwen3:", "qwen3-"))
+        model = (self._reply_model() or "").lower()
+        return hint if hint and any(model.startswith(p) for p in prefixes) else None
 
     def _deep_model(self) -> str | None:
         """The configured deep tier, or None when routing is off."""
@@ -3003,6 +3069,10 @@ class ThreadSession:
         # Two-tier routing: a second look re-asks the deep model with exactly
         # this context (system prompt, memory, history, this turn).
         self._last_reply_window = list(window)
+        hint = self._no_think_hint()
+        if hint and window and window[-1].get("role") == "user":
+            # Sent copy only: the transcript and memory keep the user's words.
+            window = [*window[:-1], dict(window[-1], content=window[-1]["content"] + "\n" + hint)]
 
         # When annotation is on, wrap the display callback so [REMEMBER]...[/REMEMBER]
         # blocks are NOT shown to the user as they stream (they're internal notes).
@@ -3021,6 +3091,8 @@ class ThreadSession:
                 display_cb = _RememberStreamFilter(display_cb)
             import replcmds as _replcmds
             display_cb = _replcmds.OfferStreamFilter(display_cb)
+            if getattr(self, "_turn_think", True) is False:
+                display_cb = _ThinkLeakFilter(display_cb)
         # keep_alive keeps the model resident between turns so we don't pay a
         # cold reload mid-conversation (cheap responsiveness win).
         if display_cb is not None or reply_progress is not None:
@@ -3095,6 +3167,8 @@ class ThreadSession:
                 response = self.llm.chat(model=self._reply_model(), messages=window,
                                          **self._chat_kwargs())
             response_text = response["message"]["content"]
+
+        response_text = strip_leaked_reasoning(response_text)
 
         # --- MID-RESPONSE SELF-ANNOTATION (Feature 2, opt-in) ---
         # Extract [REMEMBER ...] insights, persist the valid ones IMMEDIATELY
