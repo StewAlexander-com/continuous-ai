@@ -58,8 +58,10 @@ base_model: "gemma3:4b"
 #   * ':deep <question>' or an attached document -> deep model
 #   * otherwise a model-free difficulty score (length, reasoning cues, several
 #     questions, code); score >= deep_threshold -> deep model
-#   * a fast reply graded below second_look_below by the critic gets a deep
-#     "second look" under it (same grade as always; nothing graded twice)
+#   * an UNCERTAIN fast reply (score >= check_above) waits for its critic grade;
+#     below second_look_below it gets a deep "second look" under it (same grade
+#     as always; nothing graded twice). Plainly easy turns (score < check_above:
+#     greetings, short chat) never wait; they are graded in the background.
 # Every decision is logged as a "route" event with its reasons. Example for a
 # 32 GB M1 Max, in config.local.yaml:
 #     model_name: "qwen3:30b-a3b"
@@ -70,6 +72,7 @@ routing:
   deep_model: ""            # empty = routing off
   deep_threshold: 0.6       # 0..1 difficulty score that starts on the deep model
   second_look_below: 0.5    # critic coherence that triggers a second look
+  check_above: 0.2          # turns scoring below this never wait for a grade
 
 adapter_version: 0                  # Current LoRA adapter version (0 = base model)
 # mlx_model_path: "./models/your-model-mlx"   # Tier 2: MLX-converted model dir (not GGUF)

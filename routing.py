@@ -24,6 +24,9 @@ CONTRACT
 * Pure: no model calls, no I/O. Same input, same Route.
 * Every deep decision carries human-readable reasons, logged with the turn.
 * ``:deep <question>`` forces the deep tier for one turn.
+* Cost: microseconds per decision (measured 2-7 µs; 0.4 ms for a 6k paste).
+  The expensive part is the critic check, so session.py only waits for it on
+  uncertain turns (score >= routing.check_above).
 * Routing is OFF unless a deep model is configured (routing.deep_model) and
   differs from model_name. Off means today's behavior, byte for byte.
 """
