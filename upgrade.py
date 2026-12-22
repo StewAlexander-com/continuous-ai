@@ -67,6 +67,38 @@ def _config(path):
     return data
 
 
+ROUTING_MODELS = ("deep_model", "easy_model")
+
+
+def _routing(base, local, target):
+    """The old folder's routing settings that differ from the new defaults.
+
+    Carrying only the differences keeps config.local.yaml a list of the user's
+    own choices, so later releases can still change the shipped defaults."""
+    old = {}
+    for layer in (base, local):
+        value = layer.get("routing")
+        if value is None:
+            continue
+        if not isinstance(value, dict):
+            raise ValueError("Check the old routing settings.")
+        old.update(value)
+    if not old:
+        return {}
+    for key in ROUTING_MODELS:
+        tag = old.get(key)
+        if tag in (None, ""):
+            continue
+        if not isinstance(tag, str) or tag.startswith("-") or any(c.isspace() for c in tag):
+            raise ValueError("Check the old routing settings.")
+    new = {}
+    if os.path.lexists(target / "config.yaml"):
+        new = _config(target / "config.yaml").get("routing") or {}
+        if not isinstance(new, dict):
+            new = {}
+    return {k: v for k, v in old.items() if new.get(k) != v}
+
+
 def _inventory(root, folders, *, skip_locks=False):
     files, directories = {}, []
 
@@ -116,6 +148,9 @@ def plan(source, target, *, check_space=True):
                 not isinstance(settings[k], str) or not settings[k].strip() or settings[k].startswith("-")
                 for k in ("model_name", "base_model")):
             raise ValueError("Check the old chat model, review model and inference backend.")
+        routing = _routing(base, local, target)
+        if routing:
+            settings["routing"] = routing
     except (yaml.YAMLError, UnicodeError) as exc:
         raise ValueError("Check the old YAML settings before upgrading.") from exc
     folders = [name for name in FOLDERS if os.path.lexists(source / name)]
