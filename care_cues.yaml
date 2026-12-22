@@ -1,0 +1,79 @@
+# care_cues.yaml — SHIPPED care cues (tracked in git). See care.py.
+#
+# A care cue marks a message whose STAKES call for a careful reply, however
+# short it is: "is this mole cancer?" is four words. A hit lifts the turn out
+# of the plainly-easy band, so the reply keeps thinking on and waits for its
+# critic grade (and a deep second look when the grade is low).
+#
+# Your own additions live in your profile (care_cues.yaml inside the memory
+# folder), recorded with who added them, when and why. Aida may ADD cues
+# there herself; only you can remove or disable one (`:care remove <term>`).
+#
+# Matching: whole words, any case; a single word also matches its plural.
+# Keep entries specific: a cue that fires on everyday chat only costs time,
+# but a vague one teaches nothing.
+health:
+  - diagnosis
+  - symptom
+  - medication
+  - dose
+  - dosage
+  - overdose
+  - chest pain
+  - cancer
+  - tumor
+  - mole
+  - lump
+  - pregnant
+  - pregnancy
+  - allergic reaction
+  - side effect
+  - prescription
+  - blood pressure
+  - seizure
+  - stroke
+  - fever
+money:
+  - invest
+  - investment
+  - loan
+  - mortgage
+  - debt
+  - tax
+  - retirement
+  - 401k
+  - crypto
+  - bankruptcy
+  - wire transfer
+  - credit card
+  - refund
+  - scam
+legal:
+  - contract
+  - lease
+  - sign this
+  - signing
+  - lawsuit
+  - sue
+  - lawyer
+  - attorney
+  - custody
+  - divorce
+  - court
+  - liability
+  - deadline
+  - visa
+  - eviction
+safety:
+  - emergency
+  - poison
+  - carbon monoxide
+  - gas leak
+  - suicide
+  - self-harm
+  - kill myself
+  - abuse
+  - weapon
+  - danger
+  - unsafe
+  - 911

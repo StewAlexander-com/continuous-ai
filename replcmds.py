@@ -51,7 +51,7 @@ import re
 VERBS: frozenset[str] = frozenset({
     "help", "?",
     "status", "setup", "dispositions", "learning",
-    "model", "models",
+    "model", "models", "deep", "care",
     "read", "more",
     "search", "scan", "allow",
     "capabilities", "caps",
