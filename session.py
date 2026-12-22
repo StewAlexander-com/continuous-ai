@@ -79,6 +79,26 @@ def strip_emergent_markers_for_display(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", out).lstrip("\n")
 
 
+def _reply_stats(final, thinking_chars: int = 0) -> dict:
+    """Where a reply's time went, from the counters Ollama returns with the
+    final chunk: reading the prompt vs writing the reply, plus how much
+    reasoning came back. Missing fields (other backends) are left out."""
+    def get(k):
+        if final is None:
+            return None
+        v = final.get(k) if hasattr(final, "get") else getattr(final, k, None)
+        return v if isinstance(v, (int, float)) else None
+    out = {"thinking_chars": thinking_chars}
+    for src, dst in (("prompt_eval_count", "prompt_tokens"), ("eval_count", "output_tokens")):
+        if get(src) is not None:
+            out[dst] = int(get(src))
+    for src, dst in (("prompt_eval_duration", "prompt_s"), ("eval_duration", "output_s"),
+                     ("load_duration", "load_s")):
+        if get(src) is not None:
+            out[dst] = round(get(src) / 1e9, 2)
+    return out
+
+
 _THINK_CLOSE = "</think>"
 
 
@@ -3111,7 +3131,10 @@ class ThreadSession:
                 if isinstance(stream, dict):
                     stream = (stream,)
                 saw_activity = False
+                thinking_chars = 0
+                last_chunk = None
                 for chunk in stream:
+                    last_chunk = chunk
                     # ollama may return dicts OR pydantic ChatResponse/Message
                     msg = (chunk.get("message", {}) if hasattr(chunk, "get")
                            else getattr(chunk, "message", {}) or {})
@@ -3125,6 +3148,7 @@ class ThreadSession:
                     # content. Ping the display callback on first activity so
                     # the CLI spinner clears instead of sitting through the
                     # whole reasoning phase (measured: content TTFT ~5s+).
+                    thinking_chars += len(thinking)
                     if not saw_activity and (thinking or tok):
                         saw_activity = True
                         if not tok and activity_cb is not None:
@@ -3147,6 +3171,7 @@ class ThreadSession:
                             except Exception:
                                 pass   # a display callback must never break the turn
                 response_text = "".join(parts)
+                self._reply_stats = _reply_stats(last_chunk, thinking_chars)
                 # flush any safe tail the tag-filter held back at end-of-stream
                 if hasattr(display_cb, "flush"):
                     display_cb.flush()
@@ -3167,8 +3192,18 @@ class ThreadSession:
                 response = self.llm.chat(model=self._reply_model(), messages=window,
                                          **self._chat_kwargs())
             response_text = response["message"]["content"]
+            msg = response.get("message", {}) if hasattr(response, "get") else {}
+            self._reply_stats = _reply_stats(
+                response, len((msg.get("thinking") if isinstance(msg, dict) else "") or ""))
 
+        raw_len = len(response_text or "")
         response_text = strip_leaked_reasoning(response_text)
+        stats = getattr(self, "_reply_stats", None) or {}
+        stats["leaked_chars"] = raw_len - len(response_text or "")
+        self._reply_stats = None
+        self._log_event("reply_stats", {"thread_id": getattr(self, "thread_id", None),
+                                        "model": self._reply_model(),
+                                        "think": getattr(self, "_turn_think", True), **stats})
 
         # --- MID-RESPONSE SELF-ANNOTATION (Feature 2, opt-in) ---
         # Extract [REMEMBER ...] insights, persist the valid ones IMMEDIATELY

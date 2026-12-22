@@ -377,6 +377,27 @@ def test_qwen3_hybrid_gets_its_soft_switch_on_easy_turns_only():
     print("ok: Qwen 3 hybrids get '/no_think' on easy turns only, never stored")
 
 
+def test_reply_stats_show_where_the_time_went():
+    import ollama
+    s = _session()
+
+    def chat(model, messages, stream=False, **kw):
+        chunks = [{"message": {"content": "", "thinking": "hmm, a greeting"}},
+                  {"message": {"content": "Hi."}},
+                  {"message": {"content": ""}, "done": True, "prompt_eval_count": 4100,
+                   "prompt_eval_duration": 9_500_000_000, "eval_count": 3,
+                   "eval_duration": 60_000_000, "load_duration": 1_000_000}]
+        return iter(chunks) if stream else chunks[-1] | {"message": {"content": "Hi."}}
+    ollama.chat = chat
+    s.chat("hello there", on_token=lambda t: None)
+    st = _events(s, "reply_stats")[0]
+    assert st["prompt_tokens"] == 4100 and st["prompt_s"] == 9.5, st
+    assert st["output_tokens"] == 3 and st["output_s"] == 0.06, st
+    assert st["thinking_chars"] == len("hmm, a greeting") and st["leaked_chars"] == 0, st
+    assert st["think"] is False
+    print("ok: each reply logs prompt-reading vs writing time and any reasoning")
+
+
 def test_manual_deep_uses_deep_model_and_says_so():
     seen = _models({DEEP: "deep reply"})
     s = _session()
