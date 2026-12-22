@@ -473,6 +473,76 @@ def test_config_wires_routing_and_aligns_the_shared_critic_context():
     print("ok: config wiring, and the critic context follows only a shared easy model")
 
 
+def _installed(s, names):
+    """Give the session an Ollama backend whose model list is `names`."""
+    from llm import OllamaBackend
+    backend = OllamaBackend()
+    backend.list_models = lambda: list(names)
+    s.llm = backend
+
+
+def test_missing_easy_model_falls_back_to_the_fast_model_once_noted():
+    seen = _models({FAST: "hi", EASY: "unused"})
+    s = _session()
+    s.route_easy_model = EASY
+    _installed(s, [FAST, DEEP])
+    first = s.chat("hello there")
+    second = s.chat("hello again")
+    assert seen == [FAST, FAST], seen
+    assert "gemma3:4b is not installed" in first and "ollama pull gemma3:4b" in first, first
+    assert second == "hi", "the notice is shown once per session"
+    assert THINKS == [False, False], "the fallback still skips thinking on easy turns"
+    fb = _events(s, "route_fallback")
+    assert len(fb) == 2 and fb[0]["tier"] == "easy" and fb[0]["reason"] == "not installed"
+    assert s._messages[-3]["content"] == "hi", "the notice is not stored as her words"
+    print("ok: a missing easy model never breaks a greeting; the fast model answers, noted once")
+
+
+def test_missing_deep_model_answers_fast_checked_and_says_so():
+    seen = _models({FAST: "careful answer", DEEP: "unused"})
+    s = _session(scores=[0.9])
+    _installed(s, [FAST])
+    out = s.chat("Why does it fail? Compare the designs and their trade-offs.")
+    s._join_critic(timeout=5)
+    assert seen == [FAST], seen
+    assert "deep model deep:2 is not installed" in out, out
+    route = _events(s, "route")[0]
+    assert route["tier"] == "fast" and route["checked"] is True and route["think"] is True, route
+    assert "deep model not installed" in route["reasons"]
+    print("ok: a missing deep model is replaced by the fast model, thinking and graded")
+
+
+def test_manual_deep_without_the_model_always_explains():
+    seen = _models({FAST: "fast answer"})
+    s = _session(scores=[0.9, 0.9])
+    _installed(s, [FAST])
+    a = s.chat(":deep hello")
+    b = s.chat(":deep hello again")
+    s._join_critic(timeout=5)
+    assert seen == [FAST, FAST], seen
+    assert "not installed" in a and "not installed" in b, (a, b)
+    print("ok: ':deep' with no deep model explains every time it is asked")
+
+
+def test_no_second_look_without_a_deep_model():
+    seen = _models({FAST: "shaky"})
+    s = _session(scores=[0.1])
+    _installed(s, [FAST])
+    out = s.chat(MID)
+    assert seen == [FAST] and "second look" not in out, (seen, out)
+    assert _events(s, "route_check")[0]["second_look"] is True, "the low grade is still logged"
+    print("ok: a low grade with no deep model installed keeps the reply and logs the grade")
+
+
+def test_unknown_model_list_never_blocks_routing():
+    seen = _models({EASY: "hi"})
+    s = _session()
+    s.route_easy_model = EASY
+    _installed(s, [])
+    assert s.chat("hello there") == "hi" and seen == [EASY]
+    print("ok: when the model list is unavailable, routing proceeds as configured")
+
+
 def test_manual_deep_uses_deep_model_and_says_so():
     seen = _models({DEEP: "deep reply"})
     s = _session()
