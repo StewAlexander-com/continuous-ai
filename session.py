@@ -1085,6 +1085,33 @@ class ThreadSession:
         model = (self._reply_model() or "").lower()
         return hint if hint and any(model.startswith(p) for p in prefixes) else None
 
+    def _routing_model_ok(self, name: str) -> bool:
+        """False only when the backend's model list shows `name` is missing.
+        The list is cached for five minutes; an unreachable or empty list
+        means unknown, which never blocks a turn."""
+        now = time.monotonic()
+        cache = getattr(self, "_model_list_cache", None)
+        if cache is None or now - cache[0] > 300:
+            try:
+                names = list(self.llm.list_models() or [])
+            except Exception:
+                names = []
+            cache = self._model_list_cache = (now, names)
+        names = cache[1]
+        if not names:
+            return True
+        return name in names or (":" not in name and name + ":latest" in names)
+
+    def _missing_model_notice(self, name: str, tier: str, always: bool = False) -> str:
+        """One line, once per session per model (always when the user forced
+        the deep model with :deep and so expects it)."""
+        told = self.__dict__.setdefault("_told_missing", set())
+        if name in told and not always:
+            return ""
+        told.add(name)
+        return (f"[route: {tier} model {name} is not installed, so {self.model_name} "
+                f"answered. Install it with: ollama pull {name}]")
+
     def _easy_model(self) -> str | None:
         """routing.easy_model, or None when unset or the same as model_name."""
         easy = (getattr(self, "route_easy_model", None) or "").strip()
@@ -2727,6 +2754,16 @@ class ThreadSession:
             text, fast_model=self.model_name, deep_model=deep,
             threshold=float(getattr(self, "route_deep_threshold", 0.6)),
             attached=attached, manual=manual, care=care_hits)
+        notices = []
+        if route.tier == "deep" and not self._routing_model_ok(route.model):
+            # The deep model is missing: answer with the fast model, thinking
+            # on and graded, and say so rather than fail the turn.
+            notices.append(self._missing_model_notice(route.model, "deep", always=manual))
+            self._log_event("route_fallback", {"thread_id": getattr(self, "thread_id", None),
+                                               "tier": "deep", "model": route.model,
+                                               "reason": "not installed"})
+            route = routing.Route("fast", self.model_name, max(route.score, 0.2),
+                                  route.reasons + ("deep model not installed",), route.trigger)
         # Only an UNCERTAIN fast turn waits for its grade. Plainly easy turns
         # (score below routing.check_above) are graded in the background as
         # always, so they pay zero added latency for routing.
@@ -2741,6 +2778,12 @@ class ThreadSession:
         # model with no thinking phase (by default the critic's, already
         # loaded). Needed because some models ignore think=false.
         easy = self._easy_model() if (route.tier == "fast" and not checked) else None
+        if easy and not self._routing_model_ok(easy):
+            notices.append(self._missing_model_notice(easy, "easy"))
+            self._log_event("route_fallback", {"thread_id": getattr(self, "thread_id", None),
+                                               "tier": "easy", "model": easy,
+                                               "reason": "not installed"})
+            easy = None
         event = {**route.as_event(), "checked": checked, "think": think}
         if easy:
             event.update(tier="easy", model=easy)
@@ -2758,6 +2801,10 @@ class ThreadSession:
             self._turn_think = True
             self._hold_critic = False
         held, self._held_critic = self._held_critic, None
+        notice = "".join("\n\n" + n for n in notices if n)
+        if notice and on_token:
+            on_token(notice)
+        answer += notice
         messages = getattr(self, "_messages", [])
         answered = len(messages) == before + 2 and messages[-1].get("role") == "assistant"
         if not answered:
@@ -2802,6 +2849,8 @@ class ThreadSession:
                                         "second_look": score < floor})
         if score >= floor:
             return ""
+        if not self._routing_model_ok(deep):
+            return ""          # no deep model to look again with; the grade is logged
         if progress:
             try:
                 progress("Second look by the deep model")
