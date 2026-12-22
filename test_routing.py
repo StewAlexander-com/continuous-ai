@@ -317,6 +317,66 @@ def test_care_commands_never_reach_the_model():
     print("ok: :care commands are handled by the runtime, never sent to the model")
 
 
+LEAK = "Okay, the user says hi. Keep it brief, no dispositions.\n</think>\n\nHi. Ready when you are."
+
+
+def test_leaked_reasoning_never_reaches_the_reply_or_transcript():
+    _models({FAST: LEAK})
+    s = _session()
+    out = s.chat("hello there")
+    assert out == "Hi. Ready when you are.", out
+    assert s._messages[-1]["content"] == "Hi. Ready when you are."
+    print("ok: reasoning a model writes into its reply is stripped before anyone sees it")
+
+
+def test_leaked_reasoning_is_hidden_while_streaming():
+    toks = "Okay, the user says hi.|\n</thi|nk>\n\n|Hi. |Ready."
+    _models({FAST: toks})
+    s = _session()
+    shown = []
+    out = s.chat("hello there", on_token=shown.append)
+    assert "".join(shown) == "Hi. Ready.", shown
+    assert out == "Hi. Ready.", out
+    print("ok: streamed reasoning is held back, even when </think> is split across tokens")
+
+
+def test_ordinary_streamed_reply_still_shows_on_easy_turns():
+    _models({FAST: "Hi |there!"})
+    s = _session()
+    shown = []
+    s.chat("hello there", on_token=shown.append)
+    assert "".join(shown) == "Hi there!", shown
+    print("ok: an easy reply with no leak still reaches the screen in full")
+
+
+def _sent_user_turns(model_name, prompt, scores=(0.9,)):
+    import ollama
+    sent = []
+    _models({model_name: "fine", DEEP: "deep"})
+    orig = ollama.chat
+
+    def spy(model, messages, stream=False, **kw):
+        sent.append(messages[-1]["content"])
+        return orig(model, messages, stream=stream, **kw)
+    ollama.chat = spy
+    s = _session(scores=scores)
+    s.model_name = model_name
+    s.chat(prompt)
+    s._join_critic(timeout=5)
+    return s, sent
+
+
+def test_qwen3_hybrid_gets_its_soft_switch_on_easy_turns_only():
+    s, sent = _sent_user_turns("qwen3:30b-a3b", "hello there")
+    assert sent == ["hello there\n/no_think"], sent
+    assert s._messages[-2]["content"] == "hello there", "the transcript keeps the user's words"
+    _, sent = _sent_user_turns("qwen3:30b-a3b", MID)
+    assert sent == [MID], "a checked turn keeps thinking and gets no switch"
+    _, sent = _sent_user_turns("qwen3.8:27b", "hello there")
+    assert sent == ["hello there"], "models outside no_think_models get no switch"
+    print("ok: Qwen 3 hybrids get '/no_think' on easy turns only, never stored")
+
+
 def test_manual_deep_uses_deep_model_and_says_so():
     seen = _models({DEEP: "deep reply"})
     s = _session()
