@@ -21,7 +21,7 @@ async function page(store,hash="",mode="ok",phone=false){
   const location={hash};
   let release;
   get("thinking").hidden=true;
-  const ctx={setInterval,clearInterval,Option:class{constructor(text,value){this.text=text;this.value=value}},confirm:()=>false,location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
+  const ctx={setInterval,clearInterval,Option:class{constructor(text,value){this.text=text;this.value=value}},confirm:()=>mode==="routing-confirm",location,Blob,setTimeout:fn=>setImmediate(fn),window:{addEventListener(){}},history:{replaceState(_,__,url){
     assert.equal(url,"/"); location.hash="";
   }},document:{
     documentElement:{hasAttribute:attr=>phone&&attr==="data-phone"},
@@ -40,11 +40,15 @@ async function page(store,hash="",mode="ok",phone=false){
       return new Response(JSON.stringify({data:{id:"test",done:true,answer:{text:"Saved",enabled:false}}}));
     }
     const action=JSON.parse(opts.body).action;
-    calls.push([action,opts.headers["X-Aida"]]);
+    calls.push([action,opts.headers["X-Aida"],JSON.parse(opts.body)]);
     if(mode==="hold"&&action==="chat")await new Promise(resolve=>{release=resolve});
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
     const data=phone&&action==="finish"?{quitting:true}:
+      action==="doctor"&&mode.startsWith("routing")?
+      {backend:"ollama",models:["qwen3:30b-a3b","gemma3:4b","qwen3.8:27b"],chat:"qwen3:30b-a3b",review:"gemma3:4b",
+       routing:mode==="routing-off"?{deep_model:"",easy_model:""}:{deep_model:"qwen3.8:27b",easy_model:"gemma3:4b"},
+       memory_GiB:mode==="routing-off"?16:32,routing_min_GiB:32}:
       action==="doctor"&&mode==="models"?
       {backend:"ollama",models:["small:latest","old","new"],chat:"new",review:"small",previous_models:["old","small"]}:
       action==="review-status"&&mode==="generating"&&calls.length===4?
@@ -241,6 +245,42 @@ test("model selection and previous pair stay unsaved until confirmation",async()
   assert.deepEqual(calls.map(c=>c[0]),["doctor","voice"]);
 });
 
+
+test("routing shows the saved models and stays unsaved until something changes",async()=>{
+  const {calls,get}=await page(new Map(),"#routing","routing");
+  assert.match(get("routingStatus").textContent,/on · deep qwen3.8:27b · quick replies gemma3:4b/);
+  assert.equal(get("routingOn").checked,true);
+  assert.equal(get("deepmodel").value,"qwen3.8:27b");
+  assert.equal(get("easymodel").value,"gemma3:4b");
+  assert.equal(get("saveRouting").disabled,true,"nothing changed yet");
+  assert.ok(!get("deepmodel").children.some(o=>o.value==="qwen3:30b-a3b"),"the chat model is not offered as deep");
+  assert.equal(get("routingHint").textContent,"");
+  get("easymodel").value="";get("easymodel").onchange();
+  assert.equal(get("saveRouting").disabled,false);
+  get("saveRouting").click();await turn();
+  assert.ok(!calls.some(c=>c[0]==="routing"),"declining the confirmation saves nothing");
+});
+test("turning routing on needs a deep model; small machines are warned",async()=>{
+  const {get}=await page(new Map(),"#routing","routing-off");
+  assert.match(get("routingStatus").textContent,/off/);
+  assert.equal(get("deepmodel").disabled,true);
+  assert.match(get("routingHint").textContent,/about 16 GB of memory/);
+  get("routingOn").checked=true;get("routingOn").onchange();
+  assert.equal(get("deepmodel").disabled,false);
+  assert.equal(get("saveRouting").disabled,true,"on without a deep model cannot be saved");
+  get("deepmodel").value="qwen3.8:27b";get("deepmodel").onchange();
+  assert.equal(get("saveRouting").disabled,false);
+});
+test("a confirmed save sends the routing choice; turning it off sends no deep model",async()=>{
+  const {calls,get}=await page(new Map(),"#routing","routing-confirm");
+  get("routingOn").checked=false;get("routingOn").onchange();
+  assert.equal(get("saveRouting").disabled,false);
+  get("saveRouting").click();await turn();
+  const sent=calls.find(c=>c[0]==="routing");
+  assert.ok(sent,"saved after confirmation");
+  assert.equal(sent[2].deep,"");
+  assert.equal(sent[2].confirmed,true);
+});
 
 test("iPhone End session quits once, then a resumed icon reconnects without resending",async()=>{
   const store=new Map();

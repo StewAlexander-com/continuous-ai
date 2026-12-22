@@ -27,6 +27,26 @@ def require_pair(cfg, body):
     return pair
 
 
+def require_routing(cfg, body):
+    """(deep, easy) from the System page. Empty deep turns routing off; empty
+    easy means the chat model answers easy turns. Both must be installed."""
+    deep = (body.get("deep") or "").strip() if isinstance(body.get("deep") or "", str) else None
+    easy = (body.get("easy") or "").strip() if isinstance(body.get("easy") or "", str) else None
+    if deep is None or easy is None:
+        raise ValueError("Choose installed local models for routing.")
+    if not deep and not easy:
+        return "", ""
+    names = models(cfg)
+    for tag in (deep, easy):
+        if tag and tag not in names:
+            raise ValueError("Choose installed local models for routing.")
+    if deep and deep == cfg.get("model_name"):
+        raise ValueError("Choose a deep model different from the chat model.")
+    if easy and easy == cfg.get("model_name"):
+        raise ValueError("Choose a quick-reply model different from the chat model, or none.")
+    return deep, easy
+
+
 def test_pair(cfg, body):
     from llm import create_backend_from_config
     pair = require_pair(cfg, body)
