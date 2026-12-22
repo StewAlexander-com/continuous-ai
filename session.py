@@ -79,6 +79,81 @@ def strip_emergent_markers_for_display(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", out).lstrip("\n")
 
 
+def _reply_stats(final, thinking_chars: int = 0) -> dict:
+    """Where a reply's time went, from the counters Ollama returns with the
+    final chunk: reading the prompt vs writing the reply, plus how much
+    reasoning came back. Missing fields (other backends) are left out."""
+    def get(k):
+        if final is None:
+            return None
+        v = final.get(k) if hasattr(final, "get") else getattr(final, k, None)
+        return v if isinstance(v, (int, float)) else None
+    out = {"thinking_chars": thinking_chars}
+    for src, dst in (("prompt_eval_count", "prompt_tokens"), ("eval_count", "output_tokens")):
+        if get(src) is not None:
+            out[dst] = int(get(src))
+    for src, dst in (("prompt_eval_duration", "prompt_s"), ("eval_duration", "output_s"),
+                     ("load_duration", "load_s")):
+        if get(src) is not None:
+            out[dst] = round(get(src) / 1e9, 2)
+    return out
+
+
+_THINK_CLOSE = "</think>"
+
+
+def strip_leaked_reasoning(text: str) -> str:
+    """Remove reasoning a model wrote into its visible reply.
+
+    With thinking turned off, some hybrid models (seen: qwen3:30b-a3b on
+    Ollama's MLX runner) still reason, but into the reply itself, ending with
+    a bare </think>. Private reasoning must never reach the user, the
+    transcript or memory, so everything up to the last </think> is dropped.
+    No genuine reply contains that tag."""
+    if not text:
+        return text
+    idx = text.lower().rfind(_THINK_CLOSE)
+    if idx < 0:
+        return text
+    return text[idx + len(_THINK_CLOSE):].lstrip()
+
+
+class _ThinkLeakFilter:
+    """Display-only: hold streamed text until it is known not to be leaked
+    reasoning. Used only on turns that asked for no thinking. Releases the
+    held text when a </think> arrives (dropping what came before it), once
+    the reply has clearly started without one, or at the end of the stream."""
+
+    def __init__(self, sink, hold_chars: int = 6000):
+        self._sink = sink
+        self._buf = ""
+        self._hold = hold_chars
+        self._open = False
+
+    def __call__(self, tok: str) -> None:
+        if self._open:
+            self._sink(tok)
+            return
+        self._buf += tok
+        idx = self._buf.lower().rfind(_THINK_CLOSE)
+        if idx >= 0:
+            rest = self._buf[idx + len(_THINK_CLOSE):].lstrip()
+            self._buf, self._open = "", True
+            if rest:
+                self._sink(rest)
+        elif len(self._buf) > self._hold:
+            self._open = True
+            self._sink(self._buf)
+            self._buf = ""
+
+    def flush(self) -> None:
+        if not self._open and self._buf:
+            self._sink(strip_leaked_reasoning(self._buf))
+        self._buf, self._open = "", True
+        if hasattr(self._sink, "flush"):
+            self._sink.flush()
+
+
 class _EmergentStreamFilter:
     """Display-only: suppress the [EMERGENT] audit tag while streaming.
 
@@ -981,6 +1056,45 @@ class ThreadSession:
             kw["options"] = opts
         return kw
 
+    # ----- two-tier routing (see routing.py) --------------------------------
+    def _reply_model(self) -> str:
+        """Model for the user-facing reply of THIS turn. Routing sets
+        _turn_model only for a deep turn; the critic, deliberation and other
+        background work stay on model_name, the fast home model."""
+        return getattr(self, "_turn_model", None) or self.model_name
+
+    def _reply_kwargs(self) -> dict:
+        """_chat_kwargs plus think=False on a plainly easy routed turn. Ollama
+        rejects think for models without a thinking phase, so every caller
+        retries with _chat_kwargs() on failure."""
+        kw = self._chat_kwargs()
+        if getattr(self, "_turn_think", True) is False:
+            from llm import OllamaBackend
+            if isinstance(self.llm, OllamaBackend):
+                kw["think"] = False
+        return kw
+
+    def _no_think_hint(self) -> str | None:
+        """Soft switch appended to the sent user turn on a no-think turn, for
+        models that obey one (Qwen 3 hybrids: '/no_think'). think=False alone
+        is not honored by every runner; the leak guard covers the rest."""
+        if getattr(self, "_turn_think", True) is not False:
+            return None
+        hint = getattr(self, "route_no_think_hint", "/no_think")
+        prefixes = getattr(self, "route_no_think_models", ("qwen3:", "qwen3-"))
+        model = (self._reply_model() or "").lower()
+        return hint if hint and any(model.startswith(p) for p in prefixes) else None
+
+    def _easy_model(self) -> str | None:
+        """routing.easy_model, or None when unset or the same as model_name."""
+        easy = (getattr(self, "route_easy_model", None) or "").strip()
+        return easy if easy and easy != self.model_name else None
+
+    def _deep_model(self) -> str | None:
+        """The configured deep tier, or None when routing is off."""
+        deep = (getattr(self, "deep_model", None) or "").strip()
+        return deep if deep and deep != self.model_name else None
+
     def warmup(self) -> None:
         """Force the model to load NOW (one tiny generation) so the first real
         turn doesn't pay the cold-load cost. Safe + best-effort: any failure is
@@ -1469,27 +1583,40 @@ class ThreadSession:
                 if gate is not None and not getattr(self, "_bg_draining", False):
                     waited = gate.wait_for_clearance(
                         getattr(self, "background_max_deferral_s", 120.0))
-                t0 = time.monotonic()
-                eval_ = self.critic.evaluate(user_input, response_text)
-                self._log_model_call(
-                    "critic", getattr(self.critic, "base_model", "?"),
-                    waited, time.monotonic() - t0)
-                with self._critic_lock:
-                    self._critic_evals.append((eval_, self.thread_id))
-                    self._buffer_critic_eval(eval_)
-                self._log_event("critic_eval", {
-                    "thread_id": self.thread_id,
-                    "critic_coherence": getattr(eval_, "coherence", None),
-                    "critic_backend": getattr(eval_, "critic_backend", None),
-                })
+                self._grade_and_record(user_input, response_text, waited)
             except Exception as e:             # never let a bad grade kill grading
                 logger.error(f"background critic failed: {e}")
             finally:
                 self._critic_q.task_done()
 
+    def _grade_and_record(self, user_input: str, response_text: str, waited: float = 0.0):
+        """Grade one reply and record it exactly once (evals, buffer, logs).
+        Shared by the background grader and two-tier routing's check."""
+        t0 = time.monotonic()
+        eval_ = self.critic.evaluate(user_input, response_text)
+        self._log_model_call(
+            "critic", getattr(self.critic, "base_model", "?"),
+            waited, time.monotonic() - t0)
+        with self._critic_lock:
+            self._critic_evals.append((eval_, self.thread_id))
+            self._buffer_critic_eval(eval_)
+        self._log_event("critic_eval", {
+            "thread_id": self.thread_id,
+            "critic_coherence": getattr(eval_, "coherence", None),
+            "critic_backend": getattr(eval_, "critic_backend", None),
+        })
+        return eval_
+
     def _submit_critic(self, user_input: str, response_text: str) -> None:
         """Queue a turn for background grading. Non-blocking: the reply has
-        already been returned to the user by the time this runs."""
+        already been returned to the user by the time this runs.
+
+        Two-tier routing may HOLD the job instead: it then grades the reply
+        itself, right away, so the same grade decides on a second look and
+        nothing is graded twice."""
+        if getattr(self, "_hold_critic", False):
+            self._held_critic = (user_input, response_text)
+            return
         self._ensure_critic_worker()
         self._critic_q.put((user_input, response_text))
 
@@ -2558,6 +2685,190 @@ class ThreadSession:
 
     def chat(self, user_input: str, on_token=None, *, sources=(), document=None, progress=None,
              received_at=None) -> str:
+        """Route one turn between the fast and deep tiers, then run it.
+
+        Routing is off unless routing.deep_model is configured; off means the
+        turn runs exactly as before. When on:
+          * ``:deep <question>`` or an attached document goes to the deep model;
+          * otherwise routing.difficulty() decides (logged with its reasons);
+          * an uncertain fast reply (score >= routing.check_above) is graded
+            right away, and a grade below routing.second_look_below adds a deep
+            "second look"; plainly easy turns are graded in the background as
+            always and never wait.
+        """
+        import routing
+        import care
+        reply = care.command(user_input)
+        if reply is not None:
+            self._log_event("care_command", {"thread_id": getattr(self, "thread_id", None),
+                                             "command": user_input.strip()[:80]})
+            return reply
+        text, manual = routing.split_manual(user_input)
+        deep = self._deep_model()
+        if manual and not deep:
+            return ("[route: no deep model is configured. Add routing: { deep_model: <name> } "
+                    "to config.local.yaml to use :deep.]")
+        if manual and not text.strip():
+            return "[route: usage is :deep <question>]"
+        kwargs = dict(sources=sources, document=document, progress=progress,
+                      received_at=received_at)
+        if not deep:
+            return self._chat_turn(text, on_token, **kwargs)
+        import recall
+        if not document and recall.intent(text):
+            return self._chat_turn(text, on_token, **kwargs)   # local lookup, no model
+        attached = bool(document or sources) or "[USER-ATTACHED FILE:" in text
+        try:
+            care_hits = care.hits(text)
+        except Exception as e:          # a broken list must never cost care silently
+            logger.error(f"care cues unavailable: {e}")
+            care_hits = [("care list unreadable", "other")]
+        route = routing.choose(
+            text, fast_model=self.model_name, deep_model=deep,
+            threshold=float(getattr(self, "route_deep_threshold", 0.6)),
+            attached=attached, manual=manual, care=care_hits)
+        # Only an UNCERTAIN fast turn waits for its grade. Plainly easy turns
+        # (score below routing.check_above) are graded in the background as
+        # always, so they pay zero added latency for routing.
+        checked = (route.tier == "fast" and not attached
+                   and route.score >= float(getattr(self, "route_check_above", 0.2)))
+        # Care dial: a plainly easy turn (fast, not checked) answers without
+        # the thinking phase unless routing.easy_think is true. Everything
+        # with any sign of difficulty or stakes keeps thinking on.
+        think = not (route.tier == "fast" and not checked
+                     and not getattr(self, "route_easy_think", False))
+        # A plainly easy turn may go to routing.easy_model instead: a small
+        # model with no thinking phase (by default the critic's, already
+        # loaded). Needed because some models ignore think=false.
+        easy = self._easy_model() if (route.tier == "fast" and not checked) else None
+        event = {**route.as_event(), "checked": checked, "think": think}
+        if easy:
+            event.update(tier="easy", model=easy)
+        self._log_event("route", {"thread_id": getattr(self, "thread_id", None), **event})
+        before = len(getattr(self, "_messages", []))
+        self._turn_model = route.model if route.tier == "deep" else easy
+        # The easy model has no thinking phase: send it no think switch.
+        self._turn_think = True if easy else think
+        self._hold_critic = checked
+        self._held_critic = None
+        try:
+            answer = self._chat_turn(text, on_token, **kwargs)
+        finally:
+            self._turn_model = None
+            self._turn_think = True
+            self._hold_critic = False
+        held, self._held_critic = self._held_critic, None
+        messages = getattr(self, "_messages", [])
+        answered = len(messages) == before + 2 and messages[-1].get("role") == "assistant"
+        if not answered:
+            return answer          # recall, corrections and other runtime replies
+        if route.tier == "deep":
+            note = "\n\n" + routing.deep_note(route)
+            if on_token:
+                on_token(note)
+            return answer + note
+        if easy:
+            if not getattr(self, "route_easy_note", False):
+                return answer
+            note = "\n\n" + routing.easy_note(easy)
+            if on_token:
+                on_token(note)
+            return answer + note
+        if held is None:
+            return answer          # nothing was queued for grading (e.g. withheld)
+        return answer + self._maybe_second_look(held, deep, on_token, progress)
+
+    def _maybe_second_look(self, held, deep: str, on_token=None, progress=None) -> str:
+        """Grade the fast reply now, with the grade the background critic
+        would have made anyway. Below routing.second_look_below, stream a deep
+        answer under it and continue the conversation from that answer."""
+        import routing
+        text, reply = held
+        floor = float(getattr(self, "second_look_below", 0.5))
+        try:
+            eval_ = self._grade_and_record(text, reply)
+        except Exception as e:
+            logger.error(f"route check grade failed: {e}")
+            try:
+                self._submit_critic(text, reply)   # still grade it, in the background
+            except Exception:
+                pass
+            return ""
+        if getattr(eval_, "is_infrastructure_noise", False):
+            return ""          # a failed grade is not evidence of a bad reply
+        score = max(0.0, min(1.0, float(getattr(eval_, "coherence", 1.0))))
+        self._log_event("route_check", {"thread_id": getattr(self, "thread_id", None),
+                                        "critic_coherence": round(score, 2), "floor": floor,
+                                        "second_look": score < floor})
+        if score >= floor:
+            return ""
+        if progress:
+            try:
+                progress("Second look by the deep model")
+            except Exception:
+                pass
+        window = getattr(self, "_last_reply_window", None)
+        if not window:
+            return ""
+        header = "\n\n" + routing.second_look_header(deep, score) + "\n\n"
+        if on_token:
+            on_token(header)
+        display = None
+        if on_token is not None:
+            display = _EmergentStreamFilter(on_token)
+            if getattr(self, "live_annotation_enabled", False):
+                display = _RememberStreamFilter(display)
+        gate = getattr(self, "_fg_gate", None)
+        if gate is not None:
+            gate.begin()
+        t0 = time.monotonic()
+        parts = []
+        try:
+            stream = self.llm.chat(model=deep, messages=window, stream=True, **self._chat_kwargs())
+            if isinstance(stream, dict):
+                stream = (stream,)
+            for chunk in stream:
+                msg = (chunk.get("message", {}) if hasattr(chunk, "get")
+                       else getattr(chunk, "message", {}) or {})
+                tok = (msg.get("content") if isinstance(msg, dict)
+                       else getattr(msg, "content", None)) or ""
+                if tok:
+                    parts.append(tok)
+                    if display is not None:
+                        try:
+                            display(tok)
+                        except Exception:
+                            pass
+            if hasattr(display, "flush"):
+                display.flush()
+        except Exception as e:
+            logger.error(f"second look failed: {e}")
+            note = "[route: second look unavailable; keeping the quick reply]"
+            if on_token:
+                on_token(note)
+            return header + note
+        finally:
+            self._log_model_call("chat_second_look", deep, 0.0, time.monotonic() - t0)
+            if gate is not None:
+                gate.end()
+        deeper = "".join(parts)
+        if getattr(self, "live_annotation_enabled", False):
+            try:
+                deeper, _ = _parse_remember_tags(deeper)
+            except Exception:
+                pass
+        if not deeper.strip():
+            return ""
+        # Continue the conversation from the better answer; grade it like any reply.
+        self._messages[-1] = {"role": "assistant", "content": deeper}
+        try:
+            self._submit_critic(text, deeper)
+        except Exception as e:
+            logger.error(f"second-look grade skipped: {e}")
+        return header + strip_emergent_markers_for_display(deeper)
+
+    def _chat_turn(self, user_input: str, on_token=None, *, sources=(), document=None, progress=None,
+                   received_at=None) -> str:
         """Foreground turn wrapper: marks the foreground BUSY for the whole
         turn so gated background work (critic grades, deliberation rounds)
         yields the GPU, and logs role-tagged timing (role=chat). All turn logic
@@ -2646,7 +2957,7 @@ class ThreadSession:
                 on_token("\n\n" + receipt)
             return answer + ("\n\n" + receipt if receipt else "")
         finally:
-            self._log_model_call("chat", self.model_name, 0.0,
+            self._log_model_call("chat", self._reply_model(), 0.0,
                                  time.monotonic() - t0)
             if gate is not None:
                 gate.end()
@@ -2794,6 +3105,14 @@ class ThreadSession:
             logger.error(f"cove gate skipped: {e}")
             buffer_for_cove = False
 
+        # Two-tier routing: a second look re-asks the deep model with exactly
+        # this context (system prompt, memory, history, this turn).
+        self._last_reply_window = list(window)
+        hint = self._no_think_hint()
+        if hint and window and window[-1].get("role") == "user":
+            # Sent copy only: the transcript and memory keep the user's words.
+            window = [*window[:-1], dict(window[-1], content=window[-1]["content"] + "\n" + hint)]
+
         # When annotation is on, wrap the display callback so [REMEMBER]...[/REMEMBER]
         # blocks are NOT shown to the user as they stream (they're internal notes).
         # Always strip [EMERGENT] from display — it is a runtime audit marker; the
@@ -2811,6 +3130,8 @@ class ThreadSession:
                 display_cb = _RememberStreamFilter(display_cb)
             import replcmds as _replcmds
             display_cb = _replcmds.OfferStreamFilter(display_cb)
+            if getattr(self, "_turn_think", True) is False:
+                display_cb = _ThinkLeakFilter(display_cb)
         # keep_alive keeps the model resident between turns so we don't pay a
         # cold reload mid-conversation (cheap responsiveness win).
         if display_cb is not None or reply_progress is not None:
@@ -2822,14 +3143,17 @@ class ThreadSession:
                 reply_progress("Waiting for model")
             try:
                 stream = self.llm.chat(
-                    model=self.model_name, messages=window, stream=True, **self._chat_kwargs()
+                    model=self._reply_model(), messages=window, stream=True, **self._reply_kwargs()
                 )
                 # Some compatible servers return a complete response even
                 # when streaming was requested.
                 if isinstance(stream, dict):
                     stream = (stream,)
                 saw_activity = False
+                thinking_chars = 0
+                last_chunk = None
                 for chunk in stream:
+                    last_chunk = chunk
                     # ollama may return dicts OR pydantic ChatResponse/Message
                     msg = (chunk.get("message", {}) if hasattr(chunk, "get")
                            else getattr(chunk, "message", {}) or {})
@@ -2843,6 +3167,7 @@ class ThreadSession:
                     # content. Ping the display callback on first activity so
                     # the CLI spinner clears instead of sitting through the
                     # whole reasoning phase (measured: content TTFT ~5s+).
+                    thinking_chars += len(thinking)
                     if not saw_activity and (thinking or tok):
                         saw_activity = True
                         if not tok and activity_cb is not None:
@@ -2865,6 +3190,7 @@ class ThreadSession:
                             except Exception:
                                 pass   # a display callback must never break the turn
                 response_text = "".join(parts)
+                self._reply_stats = _reply_stats(last_chunk, thinking_chars)
                 # flush any safe tail the tag-filter held back at end-of-stream
                 if hasattr(display_cb, "flush"):
                     display_cb.flush()
@@ -2872,11 +3198,31 @@ class ThreadSession:
                 logger.error(f"streaming failed, falling back to non-stream: {e}")
                 if reply_progress:
                     reply_progress("Waiting for a non-streamed reply")
-                resp = self.llm.chat(model=self.model_name, messages=window, **self._chat_kwargs())
+                resp = self.llm.chat(model=self._reply_model(), messages=window, **self._chat_kwargs())
                 response_text = resp["message"]["content"]
         else:
-            response = self.llm.chat(model=self.model_name, messages=window, **self._chat_kwargs())
+            try:
+                response = self.llm.chat(model=self._reply_model(), messages=window,
+                                         **self._reply_kwargs())
+            except Exception as e:
+                if "think" not in self._reply_kwargs():
+                    raise
+                logger.error(f"reply without thinking failed, retrying with it: {e}")
+                response = self.llm.chat(model=self._reply_model(), messages=window,
+                                         **self._chat_kwargs())
             response_text = response["message"]["content"]
+            msg = response.get("message", {}) if hasattr(response, "get") else {}
+            self._reply_stats = _reply_stats(
+                response, len((msg.get("thinking") if isinstance(msg, dict) else "") or ""))
+
+        raw_len = len(response_text or "")
+        response_text = strip_leaked_reasoning(response_text)
+        stats = getattr(self, "_reply_stats", None) or {}
+        stats["leaked_chars"] = raw_len - len(response_text or "")
+        self._reply_stats = None
+        self._log_event("reply_stats", {"thread_id": getattr(self, "thread_id", None),
+                                        "model": self._reply_model(),
+                                        "think": getattr(self, "_turn_think", True), **stats})
 
         # --- MID-RESPONSE SELF-ANNOTATION (Feature 2, opt-in) ---
         # Extract [REMEMBER ...] insights, persist the valid ones IMMEDIATELY

@@ -377,6 +377,10 @@ def _dispatch_colon_command(
     if low in (":why", ":belief") or low.startswith(":why ") or low.startswith(":belief "):
         _handle_why_command(session, user_input)
         return True
+    if low == ":deep" or low.startswith(":deep "):
+        return False   # session.chat() routes it to the deep model
+    if low == ":care" or low.startswith(":care "):
+        return False   # session.chat() handles care cues (same path as the browser)
     _colon_note = replcmds.colon_fallthrough_notice(user_input)
     if _colon_note:
         print("  " + ui.dim(_colon_note) + "\n")
@@ -402,6 +406,8 @@ def _handle_help_command() -> None:
         "  :model             list models on the active backend",
         "  :model 2           switch by number from the list",
         "  :model <name>      switch by exact model id/tag",
+        "  :deep <question>   optional: force the deep model (Aida routes on her own)",
+        "  :care              list care cues; :care add <term> [category] / :care remove <term>",
         "  :read <path>       attach a local file, PDF, DOCX, or list a directory",
         *format_help_lines(),
         "  :scan              secret/IP scan (opt-in; optional: <path>)",
@@ -2166,7 +2172,31 @@ def build_chat_session(config: dict, fresh=False, signals=False):
         background_max_deferral_s=config.get("background_max_deferral_s", 120.0),
         background_num_predict=config.get("background_num_predict", 512),
     )
+    apply_routing_config(session, config)
     return session, mcm, llm
+
+
+def apply_routing_config(session, config: dict) -> None:
+    """Copy the routing block of config onto a session (routing.py, care.py)."""
+    # Two-tier routing (routing.py). Off unless routing.deep_model is set.
+    routing_cfg = config.get("routing") or {}
+    session.deep_model = (str(routing_cfg.get("deep_model") or "")).strip() or None
+    session.route_deep_threshold = float(routing_cfg.get("deep_threshold", 0.6))
+    session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
+    session.route_check_above = float(routing_cfg.get("check_above", 0.2))
+    session.route_easy_think = bool(routing_cfg.get("easy_think", False))
+    session.route_easy_model = (str(routing_cfg.get("easy_model") or "")).strip() or None
+    session.route_easy_note = bool(routing_cfg.get("easy_note", False))
+    if session.deep_model and session.route_easy_model and \
+            session.route_easy_model == config.get("base_model"):
+        # Easy replies and grading share one loaded copy of the model.
+        import critic as _critic
+        ctx = (config.get("chat_options") or {}).get("num_ctx")
+        if ctx:
+            _critic.NUM_CTX = max(int(ctx), _critic.NUM_CTX)
+    session.route_no_think_hint = str(routing_cfg.get("no_think_hint", "/no_think") or "")
+    session.route_no_think_models = tuple(
+        str(m).lower() for m in routing_cfg.get("no_think_models", ["qwen3:", "qwen3-"]))
 
 
 def _cmd_chat_body(config: dict, fresh: bool = False) -> None:

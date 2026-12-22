@@ -51,6 +51,49 @@ model_name: "qwen3:30b-a3b"        # chat model id (Ollama tag or server model i
 # NOTE: `--model X` / `:model X` only retargets the critic when it was already
 # tracking the chat model; a pinned separate critic stays put.
 base_model: "gemma3:4b"
+
+# --- Two-tier routing (routing.py) ---
+# Fast model (model_name) by default; a slower, stronger deep model only when
+# needed. OFF unless deep_model is set (and differs from model_name). Routing
+# is automatic: users never need a command. ':deep <question>' is only an
+# optional override for when the user wants to be sure.
+#   * an attached document (or the ':deep' override) -> deep model
+#   * otherwise a model-free difficulty score (length, reasoning cues, several
+#     questions, code); score >= deep_threshold -> deep model
+#   * an UNCERTAIN fast reply (score >= check_above) waits for its critic grade;
+#     below second_look_below it gets a deep "second look" under it (same grade
+#     as always; nothing graded twice). Plainly easy turns (score < check_above:
+#     greetings, short chat) never wait; they are graded in the background.
+# Every decision is logged as a "route" event with its reasons. Example for a
+# 32 GB M1 Max, in config.local.yaml:
+#     model_name: "qwen3:30b-a3b"
+#     routing: { deep_model: "qwen3.8:27b" }
+# Only the chat model and critic stay loaded; a deep turn swaps the deep model
+# in (a reload of several seconds), so keep it for the turns that need it.
+routing:
+  deep_model: ""            # empty = routing off
+  deep_threshold: 0.6       # 0..1 difficulty score that starts on the deep model
+  second_look_below: 0.5    # critic coherence that triggers a second look
+  check_above: 0.2          # turns scoring below this never wait for a grade
+  easy_think: false         # false = plainly easy turns skip the thinking phase
+  # Plainly easy turns can go to a small model with no thinking phase. Useful
+  # because some models ignore think=false (Ollama issue #17292: qwen3:30b).
+  # Set it to base_model (the critic) to reuse the copy already loaded; the
+  # critic then uses the chat context size so both share it. "" = off.
+  easy_model: ""
+  easy_note: false          # true shows "[route: quick reply · <model>]" under easy replies
+                            # (the route event logs the model either way)
+  # Some runners ignore think=false for hybrid models, which then reason into
+  # the visible reply. These models also get their own soft switch on easy
+  # turns (sent copy only), and any leaked reasoning is always stripped.
+  no_think_hint: "/no_think"
+  no_think_models: ["qwen3:", "qwen3-"]   # name prefixes; qwen3.6/3.8 not included
+# Care cues (care.py, care_cues.yaml): words that mark a message as needing
+# care by its stakes (health, money, legal, safety), however short. A hit
+# lifts the turn out of the plainly-easy band: thinking stays on and the reply
+# waits for its grade. Your own cues live in your memory folder; Aida may add
+# cues herself (applied at once, logged), only you can remove one.
+
 adapter_version: 0                  # Current LoRA adapter version (0 = base model)
 # mlx_model_path: "./models/your-model-mlx"   # Tier 2: MLX-converted model dir (not GGUF)
 

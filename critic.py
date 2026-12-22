@@ -29,6 +29,10 @@ from llm import InferenceBackend, get_default_backend
 logger = logging.getLogger(__name__)
 
 
+
+# Context size for local grading. See _local_critic_pass for why it is small.
+NUM_CTX = 2048
+
 def _extract_json_block(raw: str) -> str:
     """Return the substring from the first '{' to the last '}', stripping any
     markdown fences or surrounding prose the model may have added."""
@@ -154,6 +158,9 @@ def _evaluate_local(
     prompt = prompt.replace("[USER_QUERY]", user_query)
     prompt = prompt.replace("[MODEL_RESPONSE]", model_response)
 
+    # NUM_CTX (module setting, default 2048) is raised to the chat context only
+    # when two-tier routing answers easy turns with this same model, so both
+    # uses share one loaded copy instead of reloading on every switch.
     # num_ctx kept small so a separate critic can stay coresident with a large
     # chat model under OLLAMA_MAX_LOADED_MODELS>=2 (measured: gemma3:4b @ 2048
     # + qwen3:30b @ 8192 both stay loaded on 32GB; without this, every grade
@@ -161,7 +168,7 @@ def _evaluate_local(
     response = backend.chat(
         model=base_model,
         messages=[{"role": "user", "content": prompt}],
-        options={"temperature": 0.0, "num_ctx": 2048},
+        options={"temperature": 0.0, "num_ctx": NUM_CTX},
         keep_alive="30m",
     )
 
