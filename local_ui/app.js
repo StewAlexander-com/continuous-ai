@@ -455,7 +455,7 @@ function system(d){
   $("currentPair").textContent="Chat · "+d.chat+"    /    Review · "+d.review;
   $("health").textContent=d.status;$("diag").replaceChildren();
   for(const [k,v] of Object.entries(d)){
-    if(["models","status","shadow_review","selection_preview","previous_models","download","document_formats"].includes(k))continue;
+    if(["models","status","shadow_review","selection_preview","previous_models","download","document_formats","routing","routing_min_GiB"].includes(k))continue;
     const text=k==="readers"?Object.entries(v).map(([r,ok])=>r+": "+(ok?"ready":"unavailable")).join(" · "):Array.isArray(v)?v.join("\n"):String(v);
     $("diag").append(node("dt",k.replaceAll("_"," ")),node("dd",text));
   }
@@ -475,8 +475,50 @@ function system(d){
     $("previousModels").onclick=()=>populatePair(...previous);
   }
   $("ollamaDownload").hidden=d.backend!=="ollama";
+  routingView(d);
   if(d.download&&!d.download.done)watchDownload(d.download);
 }
+function savedRouting(){
+  const r=modelState.routing||{};
+  return {on:!!r.deep_model&&r.deep_model!==modelState.chat,
+          deep:installedName(r.deep_model||""),easy:installedName(r.easy_model||"")};
+}
+function selectedRouting(){
+  return {deep:$("routingOn").checked?$("deepmodel").value:"",easy:$("easymodel").value};
+}
+function routingView(d){
+  const r=d.routing||{deep_model:"",easy_model:""};
+  const others=d.models.filter(m=>m!==installedName(d.chat));
+  $("deepmodel").replaceChildren(new Option("Choose an installed model",""),...others.map(m=>new Option(m,m)));
+  $("easymodel").replaceChildren(new Option("None: the chat model answers",""),...others.map(m=>new Option(m,m)));
+  const on=savedRouting().on;
+  $("routingStatus").textContent=on?"Routing · on · deep "+r.deep_model+(r.easy_model?" · quick replies "+r.easy_model:""):"Routing · off";
+  $("routingOn").checked=on;
+  $("deepmodel").value=installedName(r.deep_model||"");
+  $("easymodel").value=installedName(r.easy_model||"");
+  const missing=[r.deep_model,r.easy_model].filter(m=>m&&!installedName(m));
+  const short=d.memory_GiB&&d.memory_GiB<d.routing_min_GiB;
+  $("routingHint").textContent=[
+    missing.length?"Not installed: "+missing.join(", ")+". Aida uses the chat model for those turns until you download them below.":"",
+    short?"This computer has about "+d.memory_GiB+" GB of memory. Routing keeps two models loaded and needs about "+d.routing_min_GiB+" GB.":""
+  ].filter(Boolean).join(" ");
+  for(const id of ["routingOn","deepmodel","easymodel"])$(id).onchange=changedRouting;
+  changedRouting();
+}
+function changedRouting(){
+  const on=$("routingOn").checked, pick=selectedRouting(), saved=savedRouting();
+  const dirty=on!==saved.on||(on&&(pick.deep!==saved.deep||pick.easy!==saved.easy));
+  $("deepmodel").disabled=$("easymodel").disabled=!on;
+  $("saveRouting").disabled=!dirty||(on&&!pick.deep);
+  $("routingResult").textContent="";
+}
+$("saveRouting").onclick=()=>task(async()=>{
+  const pick=selectedRouting();
+  if($("routingOn").checked&&!pick.deep)throw Error("Choose a deep model, or turn routing off.");
+  const text=pick.deep?"Route with "+pick.deep+" for hard questions"+(pick.easy?" and "+pick.easy+" for quick replies":"")+"?":"Turn routing off? The chat model answers every message.";
+  if(!confirm(text+" Saving ends any open conversation. Your memories are kept."))return;
+  system(await api("routing",{...pick,confirmed:true}));resetChat();notice("Routing saved. Your next conversation uses it.");
+});
 $("sameModel").onclick=()=>populatePair($("chatmodel").value,$("chatmodel").value);
 $("testModels").onclick=()=>task(async()=>{
   const pair=selectedPair();

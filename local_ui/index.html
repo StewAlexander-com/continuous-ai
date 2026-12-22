@@ -103,6 +103,19 @@
 <div class="modelActions"><button id="testModels">Test selection</button><button class="primary" id="save">Save models</button></div>
 <p id="modelResult" role="status"></p>
 </div>
+<div class="card routingPicker">
+<p class="label">ROUTING</p>
+<p id="routingStatus"></p>
+<p>Aida picks a model for each message by herself: the chat model for most, a deep model for hard questions and attachments, and an optional quick-reply model for greetings and short chat.</p>
+<label class="check"><input type="checkbox" id="routingOn"> Route each message</label>
+<div class="grid">
+<label>Deep model<small>Hard questions, attachments, :deep</small><select id="deepmodel"></select></label>
+<label>Quick-reply model<small>Greetings and short chat (optional)</small><select id="easymodel"></select></label>
+</div>
+<p id="routingHint"></p>
+<div class="modelActions"><button class="primary" id="saveRouting">Save routing</button></div>
+<p id="routingResult" role="status"></p>
+</div>
 <details class="card" id="ollamaDownload"><summary>Download another Ollama model</summary>
 <p>Choose a different tag to keep your current model. Downloads use the internet and can take several GB. Aida waits for you to save before switching.</p>
 <label>Ollama library tag<input id="newModel" placeholder="e.g. llama3.2:3b" maxlength="128" autocomplete="off" spellcheck="false"></label>
