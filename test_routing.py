@@ -398,6 +398,81 @@ def test_reply_stats_show_where_the_time_went():
     print("ok: each reply logs prompt-reading vs writing time and any reasoning")
 
 
+EASY = "gemma3:4b"
+
+
+def test_easy_turn_goes_to_the_easy_model_and_says_so():
+    seen = _models({FAST: "unused", EASY: "Hi!"})
+    s = _session()
+    s.route_easy_model = EASY
+    out = s.chat("hello there")
+    assert seen == [EASY], seen
+    assert out == "Hi!\n\n[route: quick reply · gemma3:4b]", out
+    assert THINKS == [None], "the easy model gets no think switch"
+    route = _events(s, "route")[0]
+    assert route["tier"] == "easy" and route["model"] == EASY, route
+    assert s._messages[-1]["content"] == "Hi!", "the receipt is not stored as her words"
+    assert ("chat", EASY) in s.calls, "timing log names the easy model"
+    assert s._turn_model is None and s._turn_think is True
+    print("ok: a plainly easy turn is answered by the easy model, labelled and logged")
+
+
+def test_easy_model_never_takes_uncertain_care_or_deep_turns():
+    seen = _models({FAST: "fast", EASY: "easy", DEEP: "deep"})
+    s = _session(scores=[0.9, 0.9])
+    s.route_easy_model = EASY
+    s.chat(MID)
+    s.chat("is this mole cancer")
+    s.chat(":deep hello")
+    s._join_critic(timeout=5)
+    assert seen == [FAST, FAST, DEEP], seen
+    print("ok: uncertain, care-cue and deep turns never go to the easy model")
+
+
+def test_easy_model_off_or_same_as_chat_model():
+    seen = _models({FAST: "hi"})
+    s = _session()
+    s.route_easy_model = FAST
+    s.chat("hello there")
+    assert seen == [FAST] and THINKS == [False], (seen, THINKS)
+    s2 = _session()
+    s2.route_easy_model = None
+    _models({FAST: "hi"})
+    s2.chat("hello there")
+    assert THINKS == [False]
+    print("ok: with no separate easy model, easy turns use the chat model without thinking")
+
+
+def test_easy_note_can_be_turned_off():
+    _models({EASY: "Hi!"})
+    s = _session()
+    s.route_easy_model = EASY
+    s.route_easy_note = False
+    assert s.chat("hello there") == "Hi!"
+    print("ok: routing.easy_note: false hides the quick-reply receipt")
+
+
+def test_config_wires_routing_and_aligns_the_shared_critic_context():
+    import types
+    import critic
+    import seedling
+    critic.NUM_CTX = 2048
+    s = types.SimpleNamespace()
+    seedling.apply_routing_config(s, {
+        "base_model": "gemma3:4b", "chat_options": {"num_ctx": 8192},
+        "routing": {"deep_model": "qwen3.8:27b", "easy_model": "gemma3:4b"}})
+    assert s.deep_model == "qwen3.8:27b" and s.route_easy_model == "gemma3:4b"
+    assert critic.NUM_CTX == 8192, "easy replies and grades share one loaded copy"
+    critic.NUM_CTX = 2048
+    seedling.apply_routing_config(s, {
+        "base_model": "gemma3:4b", "chat_options": {"num_ctx": 8192},
+        "routing": {"deep_model": "qwen3.8:27b", "easy_model": "llama3.2"}})
+    assert critic.NUM_CTX == 2048, "a different easy model leaves the critic alone"
+    seedling.apply_routing_config(s, {"routing": {}})
+    assert s.deep_model is None and s.route_easy_model is None and critic.NUM_CTX == 2048
+    print("ok: config wiring, and the critic context follows only a shared easy model")
+
+
 def test_manual_deep_uses_deep_model_and_says_so():
     seen = _models({DEEP: "deep reply"})
     s = _session()
