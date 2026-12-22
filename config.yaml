@@ -79,7 +79,8 @@ routing:
   # Set it to base_model (the critic) to reuse the copy already loaded; the
   # critic then uses the chat context size so both share it. "" = off.
   easy_model: ""
-  easy_note: true           # show "[route: quick reply · <model>]" under easy replies
+  easy_note: false          # true shows "[route: quick reply · <model>]" under easy replies
+                            # (the route event logs the model either way)
   # Some runners ignore think=false for hybrid models, which then reason into
   # the visible reply. These models also get their own soft switch on easy
   # turns (sent copy only), and any leaked reasoning is always stripped.
