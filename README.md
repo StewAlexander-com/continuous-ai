@@ -217,6 +217,34 @@ Those results led to a check in the code that blocks recognized requests to read
 
 An earlier nine-case test reported **20% invented-answer failures without guard instructions and 0% with them** across five runs of `llama3.2`. The harder link tests above show why **0% on a small test does not mean “never wrong.”** It is not yet clear whether saving model conclusions improves later answers. [Evidence, methods, and limits](docs/readme-evidence.md).
 
+## Proposed direction: auditing cloud models<a name="future-auditing"></a>
+
+**Not built yet.** This is a proposal for a research mode, one of Aida's purposes alongside conversation, not a replacement for it.
+
+**The idea.** Aida could check the answers of cloud AI models the way she checks her own: by the evidence behind each claim, not by how confident the answer sounds. A model that runs on your computer and changes only when you change it makes a steady reference point. Cloud models can change without notice; a fixed local auditor can show when their answers drift.
+
+**Why Aida fits.** She already grades replies with a separate critic, checks quotations against sources, keeps model conclusions apart from what you told her, and logs every decision so it can be reviewed. An auditor needs the same habits, pointed outward.
+
+**How it would work**
+
+- **A separate, opt-in mode**, never part of chatting with Aida. Her chat stays local-first.
+- **It sends only test questions.** Never your memory, profile or conversations.
+- **A private question set** you write: questions with known answers, pairs of differently worded questions that should get the same answer, questions built on a false premise that a careful model should challenge, and claims that a source can confirm or refute.
+- **Code checks first.** Matching a known answer, comparing paired answers and spotting an accepted false premise need no model's judgment.
+- **A local judge only where code cannot decide**, such as unsupported claims. The judge comes from a different model family than the model being audited, and its verdicts are labeled as judgments, kept apart from the code checks.
+- **Every question, answer and verdict goes in an append-only log** with the model name and date. Rerunning on a schedule shows drift over time.
+- **The auditor is tested too.** Known-bad answers are planted in the log, and the checks must flag them before any other result is trusted.
+
+**Limits, stated up front**
+
+- **It sees behavior only.** It cannot inspect a cloud model's internals or training.
+- **A smaller judge cannot grade reasoning beyond its own ability.** It can catch an answer that is unsupported, inconsistent or contradicted by a source; it cannot certify that a hard argument is sound.
+- **A model grading its own family shares its blind spots.** In this project's own testing, a small model rated its own invented reply 0.9 out of 1. Verdicts should rest on something checkable: a source, a contradiction, a changed answer.
+- **Capable models may behave differently when they recognize a test**, so question sets need to vary and stay private.
+- **Agreement between models proves little.** Disagreement is the useful signal: it marks where to look.
+
+**First use:** a personal research platform for comparing and tracking the cloud models Aida's author uses. Publishing results would need public methods and reproducible question sets, and comes later if at all.
+
 ## Explore further<a name="recent"></a><a name="deep-dives"></a><a name="contributing"></a>
 
 | If you want to… | Start here |
