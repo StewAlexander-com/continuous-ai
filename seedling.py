@@ -2184,6 +2184,7 @@ def apply_routing_config(session, config: dict) -> None:
     session.route_deep_threshold = float(routing_cfg.get("deep_threshold", 0.6))
     session.second_look_below = float(routing_cfg.get("second_look_below", 0.5))
     session.route_check_above = float(routing_cfg.get("check_above", 0.2))
+    session.dials_enabled = bool((config.get("dials") or {}).get("enabled", True))
     session.route_easy_think = bool(routing_cfg.get("easy_think", False))
     session.route_easy_model = (str(routing_cfg.get("easy_model") or "")).strip() or None
     session.route_easy_note = bool(routing_cfg.get("easy_note", False))

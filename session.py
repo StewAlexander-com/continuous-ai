@@ -1501,6 +1501,7 @@ class ThreadSession:
         system = self._correction_inject(system)
         system = self._activity_inject(system)
         system = self._command_offer_inject(system)
+        system = self._dials_inject(system)
         if len(tail) <= self._history_window_turns:
             return system + tail
         return system + tail[-self._history_window_turns:]
@@ -2433,6 +2434,69 @@ class ThreadSession:
         head["content"] = (head.get("content") or "") + "\n\n" + "\n".join(lines)
         return [head] + list(system[1:])
 
+    def _dial_hits(self, text: str) -> list[dict]:
+        """dials.hits, or [] when dials are off or the list is unreadable.
+        A missed dial costs depth, not safety, so this fails quiet (logged)."""
+        if not getattr(self, "dials_enabled", True):
+            return []
+        text = text or ""
+        if "[USER-ATTACHED FILE:" in text:
+            return []                    # a document's words are not the user's ask
+        if len(text) > 1500:
+            text = text[-600:]           # in a long paste, the ask is at the end
+        try:
+            import dials
+            return dials.hits(text)
+        except Exception as e:
+            logger.error(f"dial cues unavailable: {e}")
+            return []
+
+    def _dials_inject(self, system: list[dict]) -> list[dict]:
+        """Ask the territory question, and the two-judgment split test on a
+        dial cue, on a COPY of the system message. See dials.py.
+
+        Same contract as _activity_inject: model-free, never mutates the
+        stored prompt. A plainly easy turn with no cue gets nothing.
+        """
+        if not system or not getattr(self, "dials_enabled", True):
+            return system
+        last_user = ""
+        for m in reversed(getattr(self, "_messages", []) or []):
+            if m.get("role") == "user":
+                last_user = m.get("content") or ""
+                break
+        if not last_user or last_user.lstrip().startswith(":"):
+            return system
+        try:
+            import care
+            import dials
+            import routing
+            found = self._dial_hits(last_user)
+            try:
+                care_hits = care.hits(last_user)
+            except Exception:
+                care_hits = [("care list unreadable", "other")]
+            score, _ = routing.difficulty(last_user, care_hits)
+            careful = score >= float(getattr(self, "route_check_above", 0.2))
+            block = dials.guidance(found, careful)
+        except Exception as e:
+            logger.error(f"dials inject skipped: {e}")
+            return system
+        if not block:
+            return system
+        if getattr(self, "_dials_logged_for", None) != last_user:
+            self._dials_logged_for = last_user
+            try:
+                self._log_event("dials", {"thread_id": getattr(self, "thread_id", None),
+                                          "level": dials.level(found, careful),
+                                          "pairs": [h["id"] for h in found],
+                                          "cues": [h["cue"] for h in found]})
+            except Exception:
+                pass
+        head = dict(system[0])
+        head["content"] = (head.get("content") or "") + "\n\n" + block
+        return [head] + list(system[1:])
+
     def _command_offer_inject(self, system: list[dict]) -> list[dict]:
         """Catalog + pending offer on a COPY of the system message.
 
@@ -2794,10 +2858,11 @@ class ThreadSession:
         except Exception as e:          # a broken list must never cost care silently
             logger.error(f"care cues unavailable: {e}")
             care_hits = [("care list unreadable", "other")]
+        dial_hits = self._dial_hits(text)
         route = routing.choose(
             text, fast_model=self.model_name, deep_model=deep,
             threshold=float(getattr(self, "route_deep_threshold", 0.6)),
-            attached=attached, manual=manual, care=care_hits)
+            attached=attached, manual=manual, care=care_hits, dials=dial_hits)
         notices = []
         if route.tier == "deep" and not self._routing_model_ok(route.model):
             # The deep model is missing: answer with the fast model, thinking
