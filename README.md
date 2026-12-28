@@ -128,7 +128,7 @@ To correct a saved fact, tell Aida what is wrong and what it should remember ins
 
 ## Reviewing documents
 
-Choose **Attach file** and send a question, or send just the file for a summary. The default limit is **50 MB per attachment**. Open **Supported files** under the composer to see the file types. Terminal chat uses the same readers with `:read <path>`. To change the limit, set `max_attach_mb` in `config.local.yaml` and restart Aida.
+Choose **Attach file** (the paperclip beside the message box) and send a question, or send just the file for a summary. The default limit is **50 MB per attachment**. Open **Supported files** under the composer to see the file types. Terminal chat uses the same readers with `:read <path>`. To change the limit, set `max_attach_mb` in `config.local.yaml` and restart Aida.
 
 Long documents run as a background job. Aida reads every section of the extracted text, combines the notes for your question and gives one answer. Each progress bar measures the current step. A dense book may take a long time on a local model. Keep the launcher running. You can reload the tab, reopen the workspace or stop the review between steps before saving begins. One review runs at a time. Terminal `:read` also reviews the full extraction when you submit a question or press Enter.
 

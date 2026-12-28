@@ -94,6 +94,28 @@ function setVoice(command){
 $("voice").onclick=()=>setVoice(speaking?"off":"on");
 $("voiceMode").onchange=()=>setVoice($("voiceMode").value);
 window.addEventListener("pagehide",()=>stopAudio(true));
+// Message times and the day chip. The time lives in an attribute and is drawn
+// by CSS, so setting a bubble's text later never removes it.
+let lastDay="";
+function stamp(el,now=new Date()){
+  el.setAttribute("data-time",now.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}));
+  return el;
+}
+function dayChip(log,now=new Date()){
+  const day=now.toDateString();
+  if(day===lastDay)return;
+  lastDay=day;
+  const chip=node("div",now.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"}),"day");
+  chip.setAttribute("role","separator");
+  log.append(chip);
+}
+// Grow the message box with its text, up to about six lines.
+function fitQuestion(){
+  const q=$("question");
+  if(!q.style)return;
+  q.style.height="auto";
+  q.style.height=Math.min(q.scrollHeight,164)+"px";
+}
 function node(tag,text,cls){
   const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e;
 }
@@ -162,6 +184,7 @@ function resetChat(){
   stopAudio(true);
   $("messages").replaceChildren($("welcome")||node("p","Ready for a new conversation.","hint"));
   $("messages").firstChild.hidden=false;
+  lastDay="";
 }
 function sourceIdentity(record){
   const p=record.provenance;
@@ -641,6 +664,7 @@ $("document").onchange=()=>{
 };
 $("clear").onclick=()=>{$("document").value="";$("document").onchange()};
 $("question").onkeydown=e=>{if(!phone&&e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();$("composer").requestSubmit()}};
+$("question").oninput=fitQuestion;
 const reviewKey="aida.lastReview";
 function beginThinking(review,labelText="Aida is thinking…"){
   const status=$("thoughtStatus");
@@ -717,6 +741,7 @@ async function watchReview(job,panel){
 }
 function present(answer,reply){
   reply.textContent=typeof answer==="string"?answer:answer.text;
+  stamp(reply);
   if(answer.recall&&!phone)sourcePanel(reply,answer.recall);
   if(typeof answer!=="string")showVoice(answer);
 }
@@ -725,6 +750,7 @@ async function resumeReview(id){
   const log=$("messages"),reply=node("div","","bubble");
   const job=await api("review-status",{id});
   $("welcome").hidden=true;
+  dayChip(log);
   if(job.filename)log.append(node("div",job.filename,"bubble mine"));
   log.append(reply);
   try{
@@ -742,8 +768,9 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
   if(file&&!documentLimit)throw Error("Restart the Aida launcher to enable full document review.");
   if(file&&(!file.size||file.size>documentLimit))throw Error("Choose a nonempty document up to "+documentLimit/2**20+" MB.");
   stopAudio(true);
-  const user=node("div",(file?file.name+"\n":"")+text,"bubble mine"),reply=node("div","","bubble");
+  const user=stamp(node("div",(file?file.name+"\n":"")+text,"bubble mine")),reply=node("div","","bubble");
   const log=$("messages");if($("welcome"))$("welcome").hidden=true;
+  dayChip(log);
   log.append(user,reply);
   try{
     const panel=beginThinking(!!file);
@@ -751,7 +778,7 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
     const answer=file?await watchReview(await api("chat",{text,filename:file.name},file),panel)
                      :await api("chat",{text,voiceUI:true});
     present(answer,reply);
-    if($("question").value.trim()===draft)$("question").value="";
+    if($("question").value.trim()===draft){$("question").value="";fitQuestion()}
     if($("document").files[0]===file)$("clear").click();
   }catch(err){
     if(!connected){user.remove();reply.remove();if($("welcome"))$("welcome").hidden=false}
