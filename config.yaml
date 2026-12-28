@@ -245,6 +245,13 @@ reflection_on_session_end: false
 # restore the pre-osmosis behavior exactly (plain deliberation provenance).
 document_osmosis_enabled: true
 
+# Quote check (document_quotes.py): when a quotation in a review cannot be found
+# in the document, Aida does not argue from it. With this on, she then writes,
+# in her own words, why she won't go further and gives a high-level view flagged
+# as not backed by evidence (one extra model call, checked before it is shown).
+# Off: the model-free reply, her draft minus the points that rested on it.
+quote_general_view_enabled: true
+
 # --- Caution disposition controller ---
 # Forward-acting assertion restraint from lagged CRITIC signals (never sync critic
 # on the reply path). Fuzzy control law only; guards and gauge writes untouched.

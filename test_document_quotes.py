@@ -111,6 +111,14 @@ The report is invalid. 2/10.
 Overall, its numbers cannot be trusted."""
 
 
+OWN = ("I won't weigh two points from my draft. They rested on quotations I couldn't find "
+       "in the report, so I have no evidence for them and it would be unfair to argue either "
+       "way. From a distance, the report is about how often a screening signal holds up, and "
+       "any claim about its error rate is not backed by anything I could verify. "
+       f"What I can stand behind: it says “{FACT}” (p. 2), and the layout is clear. "
+       "I'm not rating the report, because a rating would lean on what I couldn't check.")
+
+
 class GeneralThoughts(unittest.TestCase):
     def setUp(self):
         self.pdf = PdfDocument("report.pdf", 2, ("Cover", FACT))
@@ -150,6 +158,54 @@ class GeneralThoughts(unittest.TestCase):
         self.assertEqual(quotes.check('"Cover" ' * 65, (self.pdf,))[1], "Quote check · Incomplete.")
         long = "\n".join(f'- Point {i} cites "missing words number {i}".' for i in range(20))
         self.assertIn("and 8 more", quotes.check(long + "\n\n" + "A general remark. " * 5, (self.pdf,))[1])
+
+
+class OwnWords(unittest.TestCase):
+    def setUp(self):
+        self.pdf = PdfDocument("report.pdf", 2, ("Cover", FACT))
+
+    def check(self, rewrite):
+        seen, report = [], {}
+        def generalize(redacted):
+            seen.append(redacted)
+            if isinstance(rewrite, Exception):
+                raise rewrite
+            return rewrite
+        reply, receipt = quotes.check(REVIEW, (self.pdf,), generalize=generalize, report=report)
+        return reply, receipt, seen, report
+
+    def test_she_explains_in_her_own_words_and_the_receipt_is_unchanged(self):
+        reply, receipt, seen, report = self.check(OWN)
+        self.assertEqual(reply, "Quote not found in source · 2 of 3 quotations unverified.\n\n" + OWN)
+        self.assertEqual(receipt, quotes.check(REVIEW, (self.pdf,))[1])
+        self.assertEqual(report, {"mode": "own_words", "missing": 2, "quotes": 3})
+
+    def test_she_is_never_shown_the_unverified_wording(self):
+        _, _, seen, _ = self.check(OWN)
+        self.assertEqual(len(seen), 1)
+        self.assertIn("[unverified quotation #1]", seen[0])
+        self.assertIn("[unverified quotation #3]", seen[0])
+        self.assertIn(FACT, seen[0])
+        for gone in ("6/10", "negative readings"):
+            self.assertNotIn(gone, seen[0])
+
+    def test_unsafe_or_missing_rewrites_fall_back_to_the_model_free_reply(self):
+        plain = quotes.check(REVIEW, (self.pdf,))[0]
+        cases = {"repeats unverified wording": OWN + " It did report 6/10 false positives.",
+                 "unverified quotation": OWN + ' It says "all readings were wrong".',
+                 "length": "No.", "unavailable": RuntimeError("model down")}
+        for why, rewrite in cases.items():
+            with self.subTest(why=why):
+                reply, _, _, report = self.check(rewrite)
+                self.assertEqual(reply, plain)
+                self.assertEqual(report["fallback"], why)
+        self.assertEqual(self.check("x" * 4001)[0], plain)
+
+    def test_no_rewrite_is_asked_for_when_every_quotation_matches(self):
+        called = []
+        answer = f'It says "{FACT}" (p. 2).'
+        self.assertEqual(quotes.check(answer, (self.pdf,), generalize=called.append)[0], answer)
+        self.assertEqual(called, [])
 
 
 class Publication(unittest.TestCase):
@@ -192,6 +248,7 @@ class Publication(unittest.TestCase):
         self.assertNotIn("Partial text", reply)
 
     def test_general_thoughts_are_shown_but_not_graded_or_stored_with_the_wording(self):
+        self.source = PdfDocument("report.pdf", 2, ("Cover", FACT))
         reply = self.ask(REVIEW)
         self.assertIn("base rate", reply)
         self.assertIn("I wrote: About 6 in 10 negative readings", reply)
@@ -200,6 +257,31 @@ class Publication(unittest.TestCase):
         for gone in ("6/10", "negative readings", "invalid"):
             self.assertNotIn(gone, stored)
         self.s._submit_critic.assert_not_called()
+
+    def test_her_own_words_are_shown_stored_and_logged_but_not_graded(self):
+        self.source = PdfDocument("report.pdf", 2, ("Cover", FACT))
+        def model(*, model, messages, **kwargs):
+            own = messages[0]["content"] == quotes.GENERAL_PROMPT
+            if own:
+                self.assertNotIn("6/10", messages[1]["content"])
+            return {"message": {"content": OWN if own else REVIEW}}
+        self.s.llm.chat.side_effect = model
+        reply = self.s.chat("Review the report", document=self.doc, sources=[self.source])
+        self.assertIn("2 of 3 quotations unverified.\n\n" + OWN, reply)
+        self.assertIn("I wrote: 6/10 false positives", reply)
+        stored = self.s._messages[-1]["content"]
+        self.assertTrue(stored.endswith(OWN))
+        self.assertNotIn("6/10", stored)
+        self.s._submit_critic.assert_not_called()
+        self.s._log_event.assert_any_call("quote_check", {
+            "thread_id": self.s.thread_id, "mode": "own_words", "missing": 2, "quotes": 3})
+
+    def test_general_view_can_be_turned_off(self):
+        self.source = PdfDocument("report.pdf", 2, ("Cover", FACT))
+        self.s.quote_general_view_enabled = False
+        reply = self.ask(REVIEW)
+        self.assertIn("[Left out: rests on quotation #1", reply)
+        self.assertEqual(self.s.llm.chat.call_count, 1)
 
     def test_summary_never_becomes_source_and_budget_does_not_disable_check(self):
         self.doc = Document("report.pdf", "notes\n"*3000 + FACT)
