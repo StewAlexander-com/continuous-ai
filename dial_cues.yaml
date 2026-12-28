@@ -1,0 +1,60 @@
+# dial_cues.yaml — SHIPPED dial cues (tracked in git). See dials.py.
+#
+# A dial cue marks a message where ONE word may be carrying TWO judgments
+# ("was it the right call?" holds the decision and the outcome). A hit does
+# not decide anything. It only tells Aida to ask, before she answers, what
+# part of the territory her map might not be seeing, and to test whether two
+# judgments come apart. The pair is a SEED to test, never the answer.
+#
+# Your own pairs live in your profile (dial_cues.yaml inside the memory
+# folder), same shape as below. A pair there with the same id replaces the
+# shipped one; `disabled: [id, ...]` turns shipped pairs off.
+#
+# Matching: whole words, any case. Keep cues specific: a cue that fires on
+# everyday chat spends the user's attention on a split that is not there.
+pairs:
+  - id: outcome-decision
+    a: how it turned out
+    b: whether the choice was sound with what could be known then
+    cues: [right decision, right call, wrong decision, bad decision, good decision,
+           in hindsight, turned out, worked out, paid off, got lucky, was it a mistake]
+  - id: goal-means
+    a: the goal
+    b: the way it is reached
+    cues: [whatever it takes, by any means, at any cost, at all costs, no matter how,
+           ends justify, just make it pass, make the test pass, hit the number,
+           hit the target, the only way]
+  - id: person-claim
+    a: respect for the person
+    b: confidence in the claim
+    cues: [should i trust, can i trust, who is right, who's right, experts say,
+           everyone says, everyone knows, he's an idiot, she's an idiot, they're idiots]
+  - id: likelihood-severity
+    a: how likely it is
+    b: how bad it would be
+    cues: [is it safe, is this safe, is it risky, how risky, how dangerous,
+           worst case, what are the odds]
+  - id: quality-fit
+    a: how good the thing is
+    b: whether it fits what you need it for
+    cues: [is it worth it, worth it, any good, good or bad, which is better,
+           success or failure, was it a success, was it a failure]
+  - id: knowing-deciding
+    a: who knows the most
+    b: who is accountable for deciding
+    cues: [who decides, who gets to decide, final say, should ai decide, in charge]
+  - id: measure-thing
+    a: whether it is right by the measure
+    b: whether the measure captures the thing
+    cues: [technically true, technically correct, by definition, the data says,
+           the numbers say, the benchmark, the metric, on paper]
+  - id: effort-result
+    a: the effort given
+    b: the result that arrived
+    cues: [at least he tried, at least she tried, at least they tried, at least i tried,
+           worked so hard, tried my best]
+  - id: asked
+    a: ""
+    b: ""
+    cues: [two dials, separate dials, the dials, break this into, separate judgments,
+           map is not the territory, conflating, conflated, collapsing two]
