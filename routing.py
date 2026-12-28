@@ -76,11 +76,14 @@ def split_manual(text: str) -> tuple[str, bool]:
     return text, False
 
 
-def difficulty(text: str, care: list[tuple[str, str]] | None = None) -> tuple[float, tuple[str, ...]]:
+def difficulty(text: str, care: list[tuple[str, str]] | None = None,
+               dials: list[dict] | None = None) -> tuple[float, tuple[str, ...]]:
     """Transparent 0..1 difficulty estimate with the reasons that produced it.
 
     ``care`` is care.hits(text): each distinct care category adds 0.2, so a
-    short high-stakes message leaves the plainly-easy band (see care.py)."""
+    short high-stakes message leaves the plainly-easy band (see care.py).
+    ``dials`` is dials.hits(text): any hit adds 0.2 once, because testing
+    whether two judgments come apart needs the thinking phase (see dials.py)."""
     text = text or ""
     score = 0.0
     reasons: list[str] = []
@@ -90,6 +93,9 @@ def difficulty(text: str, care: list[tuple[str, str]] | None = None) -> tuple[fl
     for category, terms in by_cat.items():
         score += 0.2
         reasons.append(f"care · {category}: " + ", ".join(terms[:3]))
+    if dials:
+        score += 0.2
+        reasons.append("two judgments: " + ", ".join(h["id"] for h in dials[:2]))
     n = len(text)
     if n >= LONG_CHARS:
         score += 0.4
@@ -112,13 +118,14 @@ def difficulty(text: str, care: list[tuple[str, str]] | None = None) -> tuple[fl
 
 def choose(text: str, *, fast_model: str, deep_model: str, threshold: float = 0.6,
            attached: bool = False, manual: bool = False,
-           care: list[tuple[str, str]] | None = None) -> Route:
+           care: list[tuple[str, str]] | None = None,
+           dials: list[dict] | None = None) -> Route:
     """Pick the tier for one turn. Never raises."""
     if manual:
         return Route("deep", deep_model, 1.0, ("you asked with :deep",), "manual")
     if attached:
         return Route("deep", deep_model, 1.0, ("attached document",), "attachment")
-    score, reasons = difficulty(text, care)
+    score, reasons = difficulty(text, care, dials)
     if score >= threshold:
         return Route("deep", deep_model, score, reasons, "score")
     return Route("fast", fast_model, score, reasons, "default")
