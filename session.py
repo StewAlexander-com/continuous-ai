@@ -895,6 +895,7 @@ class ThreadSession:
         reflection_max_deliberations: int = 1,
         reflection_on_session_end: bool = False,
         document_osmosis_enabled: bool = True,
+        quote_general_view_enabled: bool = True,
         background_gate_enabled: bool = True,
         background_max_deferral_s: float = 120.0,
         background_num_predict: int = 512,
@@ -988,6 +989,7 @@ class ThreadSession:
         # OFF restores the pre-Step-5 behavior exactly (plain deliberation
         # provenance, no special handling). Persona is untouched either way.
         self.document_osmosis_enabled = bool(document_osmosis_enabled)
+        self.quote_general_view_enabled = bool(quote_general_view_enabled)
         # --- Foreground-priority scheduling: background model calls (critic
         # grades, live-deliberation rounds) YIELD the single local GPU whenever
         # a user turn is active, checked before EVERY call so a multi-round
@@ -2434,6 +2436,30 @@ class ThreadSession:
         head["content"] = (head.get("content") or "") + "\n\n" + "\n".join(lines)
         return [head] + list(system[1:])
 
+    def _quote_general_view(self, redacted: str, progress=None) -> str:
+        """Let her say, in her own words, why she won't go further on points
+        that rested on unverified quotations, and give a high-level view.
+
+        A side call that never touches the transcript. document_quotes checks
+        the result before it is shown. "" (off, or any failure) falls back to
+        the model-free reply. See document_quotes.GENERAL_PROMPT.
+        """
+        if not getattr(self, "quote_general_view_enabled", True):
+            return ""
+        if progress:
+            progress("Writing a general view")
+        messages = [{"role": "system", "content": document_quotes.GENERAL_PROMPT},
+                    {"role": "user", "content": "Your draft, with unverified quotations "
+                                                "removed:\n\n" + redacted[:12000]}]
+        model = self._reply_model()
+        try:
+            text = self._chat_once(model, messages, think=False)
+        except Exception as e:
+            if not (isinstance(e, TypeError) or "think" in str(e).lower()):
+                raise
+            text = self._chat_once(model, messages)   # model without a think switch
+        return normalize_emergent_markers(strip_leaked_reasoning(text or ""))
+
     def _dial_hits(self, text: str) -> list[dict]:
         """dials.hits, or [] when dials are off or the list is unreadable.
         A missed dial costs depth, not safety, so this fails quiet (logged)."""
@@ -3430,7 +3456,12 @@ class ThreadSession:
         if audit is not None:
             if reply_progress:
                 reply_progress("Checking quotations")
-            response_text = audit.apply(response_text)
+            response_text = audit.apply(
+                response_text,
+                generalize=lambda redacted: self._quote_general_view(redacted, reply_progress))
+            if audit.withheld:
+                self._log_event("quote_check", {"thread_id": getattr(self, "thread_id", None),
+                                                **audit.report})
 
         if buffered and on_token is not None:
             try:
