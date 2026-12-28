@@ -88,6 +88,20 @@ test("the thinking bar spans the request and clears after success or failure",as
   }
 });
 
+test("a sent message leaves the box at once and returns only if it fails",async()=>{
+  const p=await page(new Map(),"#fixture","hold");
+  await p.send();
+  assert.equal(p.get("question").value,"");
+  assert.equal(p.get("messages").children.filter(x=>x.textContent==="Synthetic draft").length,1);
+  p.get("question").value="Next thought";
+  p.release();
+  await turn();
+  assert.equal(p.get("question").value,"Next thought");
+  assert.equal("data-sending" in p.get("composer"),false);
+  const broken=await page(new Map(),"#fixture","lost");
+  await broken.send();
+  assert.equal(broken.get("question").value,"Synthetic draft");
+});
 test("a reopened tab explicitly identifies a continuing session",async()=>{
   assert.equal((await page(new Map(),"#new")).get("continuing").hidden,true);
   assert.equal((await page(new Map(),"#again","active")).get("continuing").hidden,false);

@@ -772,20 +772,26 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
   const log=$("messages");if($("welcome"))$("welcome").hidden=true;
   dayChip(log);
   log.append(user,reply);
+  // The message now lives in the thread, so it leaves the composer at once.
+  // The file stays selected but out of sight until the server has it.
+  $("question").value="";fitQuestion();
+  $("composer").setAttribute("data-sending","");
   try{
     const panel=beginThinking(!!file);
     log.scrollTop=log.scrollHeight;
     const answer=file?await watchReview(await api("chat",{text,filename:file.name},file),panel)
                      :await api("chat",{text,voiceUI:true});
     present(answer,reply);
-    if($("question").value.trim()===draft){$("question").value="";fitQuestion()}
     if($("document").files[0]===file)$("clear").click();
   }catch(err){
+    // Not delivered: put the draft back, ahead of anything typed meanwhile.
+    const typed=$("question").value;
+    $("question").value=draft+(draft&&typed.trim()?"\n\n":"")+typed;fitQuestion();
     if(!connected){user.remove();reply.remove();if($("welcome"))$("welcome").hidden=false}
-    else reply.textContent=file?err.message:"No answer received. Your draft is still available.";
+    else reply.textContent=file?err.message:"No answer received. Your message is back in the box below.";
     throw err;
   }
-  finally{endThinking()}
+  finally{$("composer").removeAttribute("data-sending");endThinking()}
 })};
 $("finish").onclick=()=>task(async()=>{
   stopAudio(true);
