@@ -96,6 +96,13 @@ routing:
 # waits for its grade. Your own cues live in your memory folder; Aida may add
 # cues herself (applied at once, logged), only you can remove one.
 
+# Dials (dials.py, dial_cues.yaml): before a careful reply Aida asks what part
+# of the territory her map might not be seeing. On a dial cue ("was it the
+# right call?") she also tests whether one word holds two judgments, and
+# splits them only if they come apart. Plainly easy turns get nothing.
+dials:
+  enabled: true
+
 adapter_version: 0                  # Current LoRA adapter version (0 = base model)
 # mlx_model_path: "./models/your-model-mlx"   # Tier 2: MLX-converted model dir (not GGUF)
 
