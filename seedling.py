@@ -2168,6 +2168,7 @@ def build_chat_session(config: dict, fresh=False, signals=False):
         reflection_max_deliberations=config.get("reflection_max_deliberations", 1),
         reflection_on_session_end=config.get("reflection_on_session_end", False),
         document_osmosis_enabled=config.get("document_osmosis_enabled", True),
+        quote_general_view_enabled=config.get("quote_general_view_enabled", True),
         background_gate_enabled=config.get("background_gate_enabled", True),
         background_max_deferral_s=config.get("background_max_deferral_s", 120.0),
         background_num_predict=config.get("background_num_predict", 512),
