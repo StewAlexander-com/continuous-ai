@@ -28,7 +28,9 @@ class Matching(unittest.TestCase):
                 reply, receipt = quotes.check(text, (self.pdf,))
                 self.assertIn("Quote not found in source", reply)
                 self.assertNotIn("invalid", reply)
-                self.assertNotIn("6/10", receipt)
+                self.assertNotIn("6/10", reply)
+                self.assertIn("I wrote:", receipt)
+                self.assertIn("To verify", receipt)
         self.assertIn("2", receipt)
 
     def test_word_boundaries_quantities_negations_and_denominators(self):
@@ -92,6 +94,64 @@ class Matching(unittest.TestCase):
             self.assertIn("withheld", quotes.check(oversized, [self.pdf])[0])
 
 
+REVIEW = f"""## Summary
+The report covers one screening method.
+
+The report states "6/10 false positives" (p. 2), so its method fails.
+
+- It says “{FACT}” (p. 2)
+- It claims "About 6 in 10 negative readings were confirmed signals" and treats that as proof.
+- The layout is clear and the tables are easy to scan.
+
+Screening figures are easier to judge when the base rate is given alongside them.
+
+## Verdict
+The report is invalid. 2/10.
+
+Overall, its numbers cannot be trusted."""
+
+
+class GeneralThoughts(unittest.TestCase):
+    def setUp(self):
+        self.pdf = PdfDocument("report.pdf", 2, ("Cover", FACT))
+        self.reply, self.receipt = quotes.check(REVIEW, (self.pdf,))
+
+    def test_points_resting_on_unverified_quotes_and_the_verdict_are_left_out(self):
+        self.assertIn("2 of 3 quotations", self.reply)
+        self.assertIn("can't justifiably argue for or against", self.reply)
+        for gone in ("6/10", "method fails", "negative readings", "as proof", "invalid", "2/10",
+                     "cannot be trusted"):
+            self.assertNotIn(gone, self.reply)
+        self.assertIn("rests on quotation #1", self.reply)
+        self.assertIn("rests on quotation #3", self.reply)
+        self.assertEqual(self.reply.count("a conclusion I can't support"), 1)
+
+    def test_what_stands_apart_is_kept_as_general_thoughts(self):
+        self.assertIn("general thoughts, not a judgment of the document", self.reply)
+        for kept in ("## Summary", "covers one screening method", FACT, "layout is clear",
+                     "base rate"):
+            self.assertIn(kept, self.reply)
+
+    def test_receipt_names_each_wording_and_where_to_look(self):
+        self.assertIn("Could not match #1 (cited p. 2), #3. 1 of 3 matched.", self.receipt)
+        self.assertIn("#1 · cited p. 2 · I wrote: 6/10 false positives", self.receipt)
+        self.assertIn("#3 · I wrote: About 6 in 10 negative readings were confirmed signals", self.receipt)
+        self.assertIn("Closest text (p. 2): “" + FACT, self.receipt)
+        self.assertIn("To verify", self.receipt)
+
+    def test_a_page_cited_in_the_previous_item_does_not_scope_the_next(self):
+        answer = f'- It says "Cover" (p. 1)\n- It says "{FACT}"'
+        self.assertIn("2 matched", quotes.check(answer, (self.pdf,))[1])
+
+    def test_nothing_apart_and_checker_limits_still_withhold_everything(self):
+        reply, _ = quotes.check(MISS, (self.pdf,))
+        self.assertIn("withheld my draft and its verdict", reply)
+        self.assertNotIn("general thoughts", reply)
+        self.assertEqual(quotes.check('"Cover" ' * 65, (self.pdf,))[1], "Quote check · Incomplete.")
+        long = "\n".join(f'- Point {i} cites "missing words number {i}".' for i in range(20))
+        self.assertIn("and 8 more", quotes.check(long + "\n\n" + "A general remark. " * 5, (self.pdf,))[1])
+
+
 class Publication(unittest.TestCase):
     def setUp(self):
         import mcm
@@ -121,12 +181,25 @@ class Publication(unittest.TestCase):
         reply = self.ask(MISS, on_token=display.append)
         self.assertEqual(reply, "".join(display))
         self.assertIn("Quote not found in source", reply)
-        self.assertNotIn("6/10", reply)
+        self.assertNotIn("invalid", reply)
+        # The unverified wording is shown in the receipt, never stored.
+        self.assertIn("I wrote: 6/10 false positives", reply)
+        self.assertNotIn("6/10", self.s._messages[-1]["content"])
         self.assertNotIn("invalid", self.s._messages[-1]["content"])
         self.s._submit_critic.assert_not_called()
         self.assertIn("withheld", self.s.chat("What did the document say?"))
         self.assertIn("budget reached", reply)
         self.assertNotIn("Partial text", reply)
+
+    def test_general_thoughts_are_shown_but_not_graded_or_stored_with_the_wording(self):
+        reply = self.ask(REVIEW)
+        self.assertIn("base rate", reply)
+        self.assertIn("I wrote: About 6 in 10 negative readings", reply)
+        stored = self.s._messages[-1]["content"]
+        self.assertIn("base rate", stored)
+        for gone in ("6/10", "negative readings", "invalid"):
+            self.assertNotIn(gone, stored)
+        self.s._submit_critic.assert_not_called()
 
     def test_summary_never_becomes_source_and_budget_does_not_disable_check(self):
         self.doc = Document("report.pdf", "notes\n"*3000 + FACT)
