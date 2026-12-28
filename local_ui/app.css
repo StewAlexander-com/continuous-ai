@@ -210,7 +210,8 @@ html[data-phone] .bubble{overflow-wrap:anywhere}
 #chat>.bar{padding-bottom:10px;border-bottom:1px solid #22343f}
 
 /* The thread: few messages sit at the bottom, next to the composer. */
-#messages{gap:0;padding:14px 2px 12px}
+#messages{gap:0;padding:14px 2px 28px}
+#conversation:has(#thinking:not([hidden])) #messages{padding-bottom:16px}
 #messages::before{content:"";flex:1 1 auto}
 #messages:has(>#welcome:not([hidden]),>.hint)::before{display:none}
 #messages>.hint{margin:auto}
@@ -231,7 +232,7 @@ html[data-phone] .bubble{overflow-wrap:anywhere}
 }
 
 /* Thinking: her ribbon in an incoming bubble, where the reply will land. */
-#thinking{align-self:flex-start;max-width:100%;gap:8px;margin:0 2px 8px;padding:4px 16px 4px 6px;border-radius:18px 18px 18px 6px}
+#thinking{align-self:flex-start;max-width:100%;gap:8px;margin:0 2px 28px;padding:4px 16px 4px 6px;border-radius:18px 18px 18px 6px}
 #thinking:has(.reading){align-self:stretch}
 #thinking canvas{width:56px}
 
@@ -239,7 +240,7 @@ html[data-phone] .bubble{overflow-wrap:anywhere}
 #composer{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:end;gap:0 6px;
   margin:0;padding:6px;border-radius:28px}
 #composer .fileRow{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:6px 10px 8px;font-size:14px;color:var(--muted)}
-#composer .fileRow:has(#filename:empty){display:none}
+#composer .fileRow:has(#filename:empty),#composer[data-sending] .fileRow{display:none}
 #composer .fileRow button{flex:none;padding:5px 10px;font-size:13px}
 #composer .pick,#send{display:flex;align-items:center;justify-content:center;flex:none;
   width:44px;height:44px;min-height:44px;padding:0;border-radius:50%}
