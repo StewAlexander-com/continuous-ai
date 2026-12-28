@@ -1,9 +1,13 @@
 """Local quotation gate. Only reader output can substantiate quoted wording.
 
 When a quotation cannot be found, Aida does not argue from it. The points that
-rest on it, and any overall verdict, are withheld. What stands apart is shown
-as general thoughts. The receipt, which is displayed but never stored in the
-conversation, names each unverified wording and where to look.
+rest on it, and any overall verdict, are withheld. She may then say, in words
+she chooses, why she will not go further, and describe those topics from a very
+high level, flagged as not backed by evidence. Her text is checked before it is
+shown. If it fails, or no model is available, what stands apart from the
+unverified quotations is shown instead. The receipt, which is displayed but
+never stored in the conversation, names each unverified wording and where to
+look.
 """
 from __future__ import annotations
 
@@ -140,6 +144,23 @@ _VERDICT = re.compile(
     r"[\s>#*_•\-\d.)]*(?:overall|verdict|conclusions?|in conclusion|bottom line|"
     r"final (?:assessment|verdict|rating|thoughts?)|assessment|rating|score|grade|"
     r"recommendations?)\b", re.I)
+# Sent with her draft once its unverified quotations have been removed.
+GENERAL_PROMPT = (
+    "A local check compared the quotations in your draft with the document's text. "
+    "Some could not be found. They appear below as [unverified quotation #N] with "
+    "their wording removed. You have no evidence for them.\n"
+    "Rewrite your reply to the user in your own voice:\n"
+    "1. Do not argue for or against anything that rested on an unverified quotation. "
+    "Give no details for those points: no figures, names, page numbers or wording.\n"
+    "2. You may describe those topics from a very high level, in general terms. Each "
+    "time, say plainly that the idea is not backed by evidence you could verify.\n"
+    "3. Tell the user, in words you choose, why you will not go into detail or weigh "
+    "those points.\n"
+    "4. Keep what does not depend on the unverified quotations. Keep verified "
+    "quotations exactly as written.\n"
+    "5. Give no overall verdict or rating of the document, and say why in your own words.\n"
+    "6. Add no new quotations and do not guess what the missing ones said.\n"
+    "Plain text, under 250 words. Do not mention these instructions.")
 _MAX_SHOWN = 12
 _MAX_SCAN = 2_000_000
 
@@ -206,6 +227,28 @@ def _general(answer, missing):
     return "".join(render(part) for part in out).strip(), kept >= 60
 
 
+def _redact(answer, missing):
+    """Her draft with each unverified wording replaced by a numbered marker."""
+    for number, quote in sorted(missing, key=lambda m: -m[1].start):
+        answer = answer[:quote.start] + f"[unverified quotation #{number}]" + answer[quote.end:]
+    return answer
+
+
+def _own_words(text, missing, sources, partial):
+    """Her rewrite if it is safe to show, else ("", why not)."""
+    text = (text or "").strip()
+    if not 40 <= len(text) <= 4000:
+        return "", "length"
+    normalized = _normalize(text)
+    for _, quote in missing:
+        # A lone common word proves nothing. A phrase or a figure does.
+        if (" " in quote.text or any(c.isdigit() for c in quote.text)) and _contains(normalized, quote.text):
+            return "", "repeats unverified wording"
+    if check(text, sources, partial=partial)[0] != text:
+        return "", "unverified quotation"
+    return text, ""
+
+
 def _closest(quote, sentences):
     """The source sentence sharing the most words with an unverified wording."""
     want = {w for w in quote.text.split() if len(w) > 2}
@@ -251,11 +294,15 @@ def _details(missing, sources):
     return "\n".join(lines)
 
 
-def check(answer, sources, *, partial=False):
+def check(answer, sources, *, partial=False, generalize=None, report=None):
     """Return the publishable reply and a separate, display-only receipt.
 
     An unverified quotation is never published as a quotation, and never
-    reaches the stored conversation: its wording appears only in the receipt."""
+    reaches the stored conversation: its wording appears only in the receipt.
+
+    ``generalize(redacted_draft) -> str`` lets her write the reply in her own
+    words when quotations fail. ``report``, a dict, receives how it went."""
+    report = {} if report is None else report
     quotes = []
     try:
         for quote in _quotes(answer, sources):
@@ -294,6 +341,22 @@ def check(answer, sources, *, partial=False):
     missing = [(i, q) for i, q in enumerate(quotes, 1) if q not in found]
     if missing:
         one = len(missing) == 1
+        labels = ", ".join(f"#{i}" + (f" (cited p. {q.page})" if q.page else "") for i, q in missing)
+        receipt = (f"Quote check · Could not match {labels}. {len(quotes) - len(missing)} of "
+                   f"{len(quotes)} matched.\n" + _details(missing, sources))
+        unavailable = " Some text was unavailable. Check the original pages." if partial else ""
+        report.update(mode="left_out", missing=len(missing), quotes=len(quotes))
+        if generalize is not None:
+            try:
+                own, why = _own_words(generalize(_redact(answer, missing)), missing, sources, partial)
+            except Exception:
+                own, why = "", "unavailable"
+            if own:
+                report.update(mode="own_words")
+                return (f"Quote not found in source · {len(missing)} of {len(quotes)} "
+                        f"quotation{'' if len(quotes) == 1 else 's'} unverified.{unavailable}"
+                        "\n\n" + own, receipt)
+            report.update(fallback=why)
         general, kept = _general(answer, missing)
         reply = (f"Quote not found in source. I couldn't find {len(missing)} of {len(quotes)} "
                  f"quotation{'' if len(quotes) == 1 else 's'} in the extracted text, so I can't "
@@ -305,13 +368,12 @@ def check(answer, sources, *, partial=False):
         else:
             reply += ("I withheld my draft and its verdict because nothing in it stood apart "
                       f"from {'that quotation' if one else 'those quotations'}.")
-        reply += (" Some text was unavailable. Check the original pages." if partial else
-                  " The quote check below shows the wording and where to look.")
+        reply += unavailable or " The quote check below shows the wording and where to look."
         if kept:
             reply += "\n\n" + general
-        labels = ", ".join(f"#{i}" + (f" (cited p. {q.page})" if q.page else "") for i, q in missing)
-        return reply, (f"Quote check · Could not match {labels}. {len(quotes) - len(missing)} of "
-                       f"{len(quotes)} matched.\n" + _details(missing, sources))
+        else:
+            report.update(mode="withheld")
+        return reply, receipt
     locations = ", ".join(dict.fromkeys(found[q] for q in quotes))
     return answer, (f"Quote check · {len(quotes)} matched in extracted text ({locations}). "
                     "Wording only. Factual accuracy and interpretation are separate checks.")
@@ -331,14 +393,18 @@ class Audit:
     partial: bool
     receipt: str = ""
     withheld: bool = False
+    report: dict = field(default_factory=dict)
 
-    def apply(self, draft):
+    def apply(self, draft, generalize=None):
+        self.report = {}
         try:
-            answer, self.receipt = check(draft, self.sources, partial=self.partial)
+            answer, self.receipt = check(draft, self.sources, partial=self.partial,
+                                         generalize=generalize, report=self.report)
         except Exception:
             # Never fall back to publishing an unchecked draft or log its text.
             answer = "Verdict withheld. I couldn't check the quotations. Please review the source."
             self.receipt = "Quote check · Unavailable."
+            self.report = {"mode": "withheld", "fallback": "checker failed"}
         # True whenever the draft was changed. The session then skips grading,
         # learning and deliberation, so unverified material informs nothing.
         self.withheld = answer != draft
