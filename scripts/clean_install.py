@@ -106,7 +106,7 @@ def find_leaks(markers, sources, own=()):
     `own` lists the temporary folders this run created. The system temp folder
     often sits inside the builder's home (Windows), so those paths are masked
     first: the installation naming its own folder is not a leak."""
-    def flat(text):  # one spelling for C:\\Users\\x (JSON), C:\Users\x and C:/Users/x
+    def flat(text):  # one spelling for backslash, JSON-escaped backslash and forward-slash paths
         return re.sub(r"\\+", "/", text)
 
     masks = sorted({flat(str(path)) for path in own}, key=len, reverse=True)
