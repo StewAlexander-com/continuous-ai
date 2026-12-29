@@ -1,9 +1,9 @@
 <!-- release-title: v2.18.1: Aida no longer assumes who you are -->
 # Aida no longer assumes who you are
 
-Recommended for everyone. This release fixes two mistakes that shipped in earlier versions.
+Recommended for everyone. Aida no longer calls you by the author’s name. On a fresh install, you decide whether to enable document search and which folders to include.
 
-**Already use Aida?** Download **Source code (zip)** under Assets below, extract it into a new, separate folder, and run the [upgrade wizard](https://github.com/StewAlexander-com/continuous-ai/blob/v2.18.1/README.md#upgrade-wizard) from there. It previews what it will copy and asks first. Your old folder stays as a backup.
+**Already use Aida?** Download **Source code (zip)** under Assets on the [v2.18.1 release page](https://github.com/StewAlexander-com/continuous-ai/releases/tag/v2.18.1), extract it into a new, separate folder, and run the [upgrade wizard](https://github.com/StewAlexander-com/continuous-ai/blob/v2.18.1/README.md#upgrade-wizard) from there. It previews what it will copy and asks first. Your old folder stays as a backup.
 
 **New install:** follow [Try Aida](https://github.com/StewAlexander-com/continuous-ai/blob/v2.18.1/README.md#try-aida).
 

@@ -64,3 +64,15 @@ Capability tests:
 ```bash
 python test_rga_capability_harness.py
 ```
+
+## Writing release notes
+
+For a tag such as `v2.18.1`, the release workflow uses `RELEASE_NOTES_2.18.1.md`. Follow [this example](RELEASE_NOTES_2.18.1.md).
+
+1. Keep the release title comment on the first line. Name the change people will notice.
+2. Before setup instructions, explain who benefits and what they can now do. For a fix, say whether existing users need to correct saved data or settings.
+3. Give one way to check the change. For example, “Open Memory after correcting your name and check the saved entry.”
+4. Include upgrade steps, optional settings, limits and test evidence where relevant. Distinguish an automated check from a measured improvement in replies.
+5. Refresh the README release highlights and the website’s “What changed recently?” section when the release ships. Keep the links version-specific.
+
+Editing a notes file on main leaves the published release unchanged. Update the GitHub release separately if its wording needs correction.

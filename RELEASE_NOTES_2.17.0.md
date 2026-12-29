@@ -1,7 +1,9 @@
 <!-- release-title: v2.17.0: A messaging-style chat, model routing and iPhone access -->
 # A messaging-style chat, model routing and iPhone access
 
-**New install:** download and extract the source archive, then follow [Try Aida](https://github.com/StewAlexander-com/continuous-ai/blob/v2.17.0/README.md#try-aida).
+You can now test a model before switching, follow a document review as it runs and optionally chat from your iPhone while Aida runs on your Mac.
+
+**New install:** download and extract the [v2.17.0 source archive](https://github.com/StewAlexander-com/continuous-ai/archive/refs/tags/v2.17.0.zip), then follow [Try Aida](https://github.com/StewAlexander-com/continuous-ai/blob/v2.17.0/README.md#try-aida).
 
 **Already use Aida?** Extract this version into a separate folder and run the [upgrade wizard](https://github.com/StewAlexander-com/continuous-ai/blob/v2.17.0/README.md#upgrade-wizard). It previews what it will copy and asks first. Keep your old folder as a backup.
 

@@ -7,11 +7,11 @@
 
 **A local AI assistant with memory you can inspect and correct.**
 
-You should not have to explain the same preferences every time you start a conversation. Aida can keep useful context between sessions, accept corrections, and work with files you choose to share. A local language model generates replies on your computer.
+Tell Aida you prefer short answers with one example. Next time, ask for two. Open **Memory** to see what changed. When you review a document together, you can check her quotes against the text and ask what would change her mind. A local model generates replies on your computer.
 
 **Aida** is the assistant. **Continuous-AI** is the project that provides its memory, reply checks, and chat interface.
 
-[See how it works](#a-conversation-that-can-continue) · [Try it](#try-aida) · [Upgrade wizard](#upgrade-wizard) · [Privacy](#what-stays-on-your-computer) · [Evidence](#what-the-tests-show) · [Website](https://www.honest-aida.ai/)
+[See how it works](#a-conversation-that-can-continue) · [Try it](#try-aida) · [Upgrade wizard](#upgrade-wizard) · [Privacy](#what-stays-on-your-computer) · [Evidence](#what-the-tests-show) · [What’s new](#release-highlights) · [Website](https://www.honest-aida.ai/)
 
 **Open or reopen Aida** after [one-time setup](#try-aida): double-click **Aida.command** on Mac or **Aida.cmd** on Windows. On Linux run **`bash run.sh`**. Closed the browser tab? Use the same launcher again, not a bookmark to the temporary address.
 
@@ -237,6 +237,12 @@ An earlier nine-case test reported **20% invented-answer failures without guard 
 - **Agreement between models proves little.** Disagreement is the useful signal: it marks where to look.
 
 **First use:** a personal research platform for comparing and tracking the cloud models Aida's author uses. Publishing results would need public methods and reproducible question sets, and comes later if at all.
+
+## Release highlights
+
+- [v2.18.1](RELEASE_NOTES_2.18.1.md) removes a preset name and leaves folder search off on new installations. If Aida saved the wrong name, correct it in **Memory**.
+- [v2.18.0](RELEASE_NOTES_2.18.0.md) helps you check a disputed quote by showing the closest passage Aida found.
+- [v2.17.0](RELEASE_NOTES_2.17.0.md) lets you test a model before switching and optionally pair your iPhone with Aida on your Mac.
 
 ## Explore further<a name="recent"></a><a name="deep-dives"></a><a name="contributing"></a>
 

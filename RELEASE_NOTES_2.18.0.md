@@ -1,7 +1,9 @@
 <!-- release-title: v2.18.0: Aida says what she can't verify, and why -->
 # Aida says what she can't verify, and why
 
-**Already use Aida?** Download **Source code (zip)** under Assets below, extract it into a new, separate folder, and run the [upgrade wizard](https://github.com/StewAlexander-com/continuous-ai/blob/v2.18.0/README.md#upgrade-wizard) from there. It previews what it will copy and asks first. Your memories, logs and settings are copied, and your old folder stays as a backup.
+If Aida can’t verify a quote, you can now compare it with the closest passage she found. She explains the gap and keeps the unverified wording out of memory.
+
+**Already use Aida?** Download **Source code (zip)** under Assets on the [v2.18.0 release page](https://github.com/StewAlexander-com/continuous-ai/releases/tag/v2.18.0), extract it into a new, separate folder, and run the [upgrade wizard](https://github.com/StewAlexander-com/continuous-ai/blob/v2.18.0/README.md#upgrade-wizard) from there. It previews what it will copy and asks first. Your memories, logs and settings are copied, and your old folder stays as a backup.
 
 **New install:** follow [Try Aida](https://github.com/StewAlexander-com/continuous-ai/blob/v2.18.0/README.md#try-aida).
 
