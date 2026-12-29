@@ -180,6 +180,7 @@ function button(label,fn){
   const el=node("button",label);el.onclick=()=>task(fn);return el;
 }
 function resetChat(){
+  askCard=null;
   $("continuing").hidden=true;
   stopAudio(true);
   $("messages").replaceChildren($("welcome")||node("p","Ready for a new conversation.","hint"));
@@ -739,6 +740,77 @@ async function watchReview(job,panel){
   if(job.error)throw Error(job.error);
   return job.answer;
 }
+// ---- When Aida is stuck she asks for the user's view (not on the phone yet). ----
+// She weighs after replying, on the server, without holding up the next
+// message. This watches for her question and shows it in the thread.
+let askWatch=false,askShown=0,askCard=null;
+async function watchAsk(){
+  if(askWatch||phone)return;
+  askWatch=true;
+  try{
+    for(;;){
+      const ask=await api("ask-status");
+      if(ask.state==="asking")return showAsk(ask);
+      if(ask.state!=="weighing")return;
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+  }catch{}finally{askWatch=false}
+}
+function closeAsk(note=""){
+  if(!askCard)return;
+  askCard.controls.remove();
+  if(note)askCard.card.append(node("p",note,"askNote"));
+  askCard=null;
+}
+function showAsk(ask){
+  if(ask.id===askShown||!ask.question)return;
+  closeAsk();
+  askShown=ask.id;
+  const log=$("messages"),card=stamp(node("div","","bubble ask"));
+  card.setAttribute("role","group");
+  card.setAttribute("aria-label","Aida asks for your view");
+  const controls=node("div","","askControls"),box=node("textarea","");
+  box.rows=2;
+  box.setAttribute("aria-label",ask.followup?"Your reason":"Your view");
+  box.placeholder=ask.followup?"Your reason (optional)":"How do you see it?";
+  const row=node("div","","askRow");
+  const send=async(fields,mine)=>{
+    closeAsk();
+    log.append(stamp(node("div",mine,"bubble mine")));
+    beginThinking(false,"Aida is weighing your view…");
+    log.scrollTop=log.scrollHeight;
+    try{
+      const result=await api("ask-answer",{id:ask.id,...fields});
+      if(result.say)log.append(stamp(node("div",result.say,"bubble")));
+      if(result.state==="asking")showAsk(result);
+    }finally{endThinking()}
+  };
+  const differ=button(ask.followup?"Send reason":"Send my view",async()=>{
+    const text=box.value.trim();
+    if(!text)throw Error("Write your view first.");
+    await send({text},text);
+  });
+  if(ask.followup){
+    row.append(differ,button("Take my yes as-is",()=>send({text:"",as_is:true},"No further reason.")));
+  }else{
+    box.hidden=differ.hidden=true;
+    const agree=button("I agree",()=>send({text:"yes"},"I agree."));
+    const open=node("button","I see it differently");
+    open.onclick=()=>{box.hidden=differ.hidden=false;open.hidden=agree.hidden=true;box.focus?.()};
+    const skip=button("Skip",async()=>{
+      closeAsk("Skipped.");
+      await api("ask-answer",{id:ask.id,skip:true});
+    });
+    row.append(agree,open,differ,skip);
+  }
+  controls.append(box,row);
+  card.append(node("p",ask.followup?"ONE FOLLOW-UP":"I’M UNSURE, AND I’D VALUE YOUR VIEW","label"),
+              node("p",ask.question,"askText"),controls);
+  askCard={card,controls};
+  if($("welcome"))$("welcome").hidden=true;
+  log.append(card);
+  log.scrollTop=log.scrollHeight;
+}
 function present(answer,reply){
   reply.textContent=typeof answer==="string"?answer:answer.text;
   stamp(reply);
@@ -779,9 +851,13 @@ $("composer").onsubmit=e=>{e.preventDefault();if(!connected)return;task(async()=
   try{
     const panel=beginThinking(!!file);
     log.scrollTop=log.scrollHeight;
-    const answer=file?await watchReview(await api("chat",{text,filename:file.name},file),panel)
-                     :await api("chat",{text,voiceUI:true});
+    const open=askCard;
+    const answer=file?await watchReview(await api("chat",{text,filename:file.name,ask:!phone},file),panel)
+                     :await api("chat",{text,voiceUI:true,ask:!phone});
     present(answer,reply);
+    // A new message while her question was open skips it (the server agrees).
+    if(open&&askCard===open)closeAsk("Skipped.");
+    if(answer.weighing)watchAsk();
     if($("document").files[0]===file)$("clear").click();
   }catch(err){
     // Not delivered: put the draft back, ahead of anything typed meanwhile.
@@ -878,6 +954,7 @@ async function connect(){
       $("chat").hidden=false;
     }
     connection(true);
+    if(status.ask&&status.ask.state!=="idle")watchAsk();
     if(status.review_id)await task(()=>resumeReview(status.review_id));
     if(status.shadow_review&&!pending)$("reviewTab").click();
   }catch(error){

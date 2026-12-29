@@ -65,7 +65,8 @@ class ReviewJob:
         result = dict(error="Review interrupted.")
         try:
             with tmp:
-                body = dict(action="chat", text=meta["text"], filename=self.filename, voiceUI=True)
+                body = dict(action="chat", text=meta["text"], filename=self.filename, voiceUI=True,
+                            ask=meta.get("ask") is True)
                 result = dict(answer=app.call(body, document_path=path, progress=self.progress))
         except document_review.Cancelled:
             result = dict(error="Review stopped. Your draft is still available.")
@@ -77,6 +78,11 @@ class ReviewJob:
             with self.lock:
                 self.result = result
             app.guard.release()
+
+
+def _plain(question):
+    """Her question without the terminal's indentation."""
+    return "\n".join(line.strip() for line in question.strip().strip("()").splitlines())
 
 
 class App:
@@ -92,6 +98,54 @@ class App:
         self.document_limit = filereader.max_attach_bytes(cfg.get("max_attach_mb"))
         self.review_job = None
         self.download = None
+        # The question Aida may put to the user when she is stuck (see
+        # session.wall_question). state: idle, weighing or asking.
+        self.ask = dict(state="idle", id=0, question="")
+
+    def ask_view(self):
+        return dict(self.ask)
+
+    def weigh(self, text, answer):
+        """After a reply, decide off the request whether Aida should ask for
+        the user's view. The cheap check runs here; the model calls run on a
+        worker that yields to any new message, so the reply is never delayed."""
+        session = self.session
+        if self.ask["state"] != "idle" or session is None:
+            return
+        candidate = session.wall_candidate(text, answer)
+        if not candidate:
+            return
+        turn = self.ask["id"] + 1
+        self.ask = dict(state="weighing", id=turn, question="")
+
+        def work():
+            question = session.wall_question(candidate, background=True)
+            if session is not self.session or self.ask["id"] != turn:
+                return                 # the conversation ended while she weighed
+            self.ask = (dict(state="asking", id=turn, question=_plain(question))
+                        if question else dict(state="idle", id=turn, question=""))
+        threading.Thread(target=work, daemon=True, name="ask-when-stuck").start()
+
+    def answer_ask(self, body):
+        """The user's answer to the open question, or a skip."""
+        if (self.ask["state"] != "asking" or body.get("id") != self.ask["id"]
+                or self.session is None):
+            raise ValueError("This question is no longer open.")
+        from inputsafe import sanitize_input
+        text = "" if body.get("skip") else sanitize_input(str(body.get("text", "")))[0].strip()
+        if not body.get("skip") and not text and not body.get("as_is"):
+            raise ValueError("Write your view, or choose Skip.")
+        if body.get("skip"):
+            self.session.wall_dismiss()
+            out = {}
+        else:
+            out = self.session.wall_reply(text)
+        if out.get("ask"):
+            self.ask = dict(state="asking", id=self.ask["id"] + 1,
+                            question=_plain(out["ask"]), followup=True)
+        else:
+            self.ask = dict(state="idle", id=self.ask["id"], question="")
+        return dict(self.ask, say=out.get("say", ""))
 
     def voice_result(self, text, spoken=None, note=""):
         """Expose only an opaque handle to the last approved utterance."""
@@ -142,6 +196,7 @@ class App:
 
     def finish(self):
         self.utterance = None
+        self.ask = dict(state="idle", id=self.ask["id"] + 1, question="")
         if self.session:
             self.session.end()
             self.session = None
@@ -206,6 +261,7 @@ class App:
                         review_id=self.review_job.id if self.review_job else None,
                         document_review_enabled=self.cfg.get("document_osmosis_enabled", True),
                         active_session=self.session is not None,
+                        ask=self.ask_view(),
                         selection_preview=os.getenv("AIDA_SELECTION_PREVIEW") == "1",
                         shadow_review=os.getenv("AIDA_SHADOW_REVIEW") == "1" and bool(os.getenv("SEEDLING_DB_PATH")))
         if action == "model-test":
@@ -239,6 +295,8 @@ class App:
                                   on_saved=self.finish, routing=routing)
             self.cfg["routing"] = dict(self.cfg.get("routing") or {}, **routing)
             return self.call({"action": "doctor"})
+        if action == "ask-answer":
+            return self.answer_ask(body)
         if action == "finish":
             self.finish()
             return self.state()
@@ -315,12 +373,19 @@ class App:
                 session, _, _ = build_chat_session(self.cfg)
                 session.start()
                 self.session = session
+            if self.ask["state"] == "asking":
+                # A new message instead of an answer: the question is skipped.
+                self.session.wall_dismiss()
+                self.ask = dict(state="idle", id=self.ask["id"], question="")
             answer = (self.session.chat(text, document=document, sources=sources, progress=progress,
                                         received_at=received_at)
                       if attached else self.session.chat(text))
             # [EMERGENT] is a runtime-only audit marker: the transcript keeps
             # it for session-end review, the screen never shows it.
             from session import strip_emergent_markers_for_display
+            # Only a page that says it can show her question gets one.
+            if body.get("ask") is True:
+                self.weigh(text, answer)
             answer = strip_emergent_markers_for_display(answer)
             self.has_document |= attached
             if not body.get("voiceUI"):
@@ -328,7 +393,8 @@ class App:
             from seedling import route_final_voice
             spoken, note = route_final_voice(answer, self.session, self.prefs,
                                              {"text": self.has_document})
-            return self.voice_result(answer, spoken, note)
+            return dict(self.voice_result(answer, spoken, note),
+                        weighing=self.ask["state"] == "weighing")
         raise ValueError("Unknown operation")
 
 
@@ -474,6 +540,8 @@ def make_server(app, *, phone=None):
                     if not job or body.get("id") != job.id:
                         raise ValueError("This review is no longer available.")
                     return self.reply(200, {"data":job.status(cancel=action == "review-stop")})
+                if action == "ask-status":
+                    return self.reply(200, {"data":app.ask_view()})
                 if action in ("doctor", "download-status", "download-stop") or (action == "voice" and body.get("command") == "status"):
                     return self.reply(200, {"data":app.call(body)})
                 # Rendering runs separately so Stop, mute and text remain responsive.

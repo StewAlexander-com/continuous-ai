@@ -945,6 +945,7 @@ class ThreadSession:
         self.wall_gate_max_per_session = int(wall_gate_max_per_session)
         self._wall_last_ask_turn = -(10 ** 9)   # last turn a wall QUESTION was asked
         self._wall_ask_count = 0                 # walls surfaced this session
+        self._wall_pending = None                # the question waiting for an answer
         # --- Speak-bias (opt-in; OFF by default so default behavior is
         # unchanged). ONE flag drives BOTH the mechanism (voicelayer.route lead
         # path) and the LAYER-2 self-model principle injected below, so belief
@@ -2008,7 +2009,8 @@ class ThreadSession:
         return wallgate.assess(inp, cutoff=getattr(self, "wall_gate_cutoff", 0.50))
 
     def collaborative_wall(self, user_input: str, response_text: str, ask_fn):
-        """RARE, synchronous collaborative-deliberation pass at a genuine wall.
+        """RARE collaborative-deliberation pass at a genuine wall, for a caller
+        that can stop and wait for the answer (the terminal).
 
         Opt-in (collaborative_wall_enabled). Most turns return None cheaply. When
         this turn produced a model-derived candidate insight whose deliberation
@@ -2026,26 +2028,45 @@ class ThreadSession:
           * Overruled user dissent is preserved, never silently dropped.
         Returns the wall_event dict if a wall fired, else None. Fail-safe:
         any error returns None and changes nothing.
+
+        This is the three steps below run back to back. A caller that cannot
+        wait inside one call (the browser) uses the steps directly:
+        wall_candidate -> wall_question -> wall_reply (or wall_dismiss).
         """
+        self._wall_outcome = ""
+        question = self.wall_question(self.wall_candidate(user_input, response_text))
+        if question is None:
+            return None
+        out = {"ask": question}
+        while out.get("ask"):          # the lean, then at most one probe
+            try:
+                reply = ask_fn(out["ask"]) or ""
+            except Exception:
+                reply = ""
+            out = self.wall_reply(reply)
+        self._wall_outcome = out.get("say", "")
+        return out.get("event")
+
+    def wall_candidate(self, user_input: str, response_text: str) -> str | None:
+        """Step 1, model-free and instant: is this turn worth weighing at all?
+        Returns the candidate insight, or None (most turns)."""
         if not getattr(self, "collaborative_wall_enabled", False):
             return None
         try:
-            import wall  # noqa: F401  (kept explicit; collaborate re-exports assess)
-            import collaborate
-            from deliberation import deliberate
-
-            # 1) Cheap gate: a model-derived candidate worth deliberating? Reuses
-            #    the SAME doubt-scope guard as the background path (user-anchored
-            #    facts never enter the deliberation/doubt machine).
+            if getattr(self, "_wall_pending", None):
+                return None            # one open question at a time
+            # Cheap gate: a model-derived candidate worth deliberating? Reuses
+            # the SAME doubt-scope guard as the background path (user-anchored
+            # facts never enter the deliberation/doubt machine).
             candidate = self._live_deliberation_candidate(response_text)
             if not candidate:
                 return None
 
-            # 1b) HIGH-FIDELITY PRE-GATE (model-free): is this turn difficult
-            #     enough to be worth the expensive synchronous deliberation? This
-            #     is what keeps the wall rare/high-value instead of paying the
-            #     deliberation cost on every substantive turn. Session cap and
-            #     cooldown come first (cheapest), then the fuzzy difficulty gate.
+            # HIGH-FIDELITY PRE-GATE (model-free): is this turn difficult
+            # enough to be worth the expensive deliberation? This is what keeps
+            # the wall rare/high-value instead of paying the deliberation cost
+            # on every substantive turn. Session cap and cooldown come first
+            # (cheapest), then the fuzzy difficulty gate.
             asked = getattr(self, "_wall_ask_count", 0)
             if asked >= getattr(self, "wall_gate_max_per_session", 3):
                 logger.debug("wall pre-gate: session ask-cap reached; skipping")
@@ -2061,23 +2082,58 @@ class ThreadSession:
                 logger.debug("wall pre-gate: %s", gate.summary())
                 return None
             logger.info("wall pre-gate cleared: %s", gate.summary())
+            return candidate
+        except Exception as e:
+            logger.error(f"collaborative wall skipped: {e}")
+            return None
 
-            # 2) Deliberate synchronously for thesis/antithesis/synthesis.
+    def wall_question(self, candidate: str | None, *, background: bool = False) -> str | None:
+        """Step 2, several model calls: deliberate the candidate and judge
+        whether it is a real wall. Returns the question to put to the user and
+        holds it open in self._wall_pending, or None.
+
+        background=True is for a caller that returned the reply already and is
+        weighing on a worker thread: every model call first yields to any
+        foreground turn, and the work is abandoned once the session is ending.
+        """
+        if not candidate:
+            return None
+        try:
+            import wall  # noqa: F401  (kept explicit; collaborate re-exports assess)
+            import collaborate
+            from deliberation import deliberate
+
+            def leaving() -> bool:
+                return background and getattr(self, "_bg_draining", False)
+
+            def critic(text: str) -> float:
+                if background:
+                    gate = getattr(self, "_fg_gate", None)
+                    if gate is not None and not leaving():
+                        gate.wait_for_clearance(
+                            getattr(self, "background_max_deferral_s", 120.0))
+                return self._critic_coherence(candidate, text)
+
+            # Deliberate for thesis/antithesis/synthesis.
             self._deliberation_count += 1
-            d = deliberate(candidate, self.thread_id, self._chat_once, self.model_name)
+            d = deliberate(candidate, self.thread_id,
+                           self._chat_once_background if background else self._chat_once,
+                           self.model_name)
             if (not getattr(d, "synthesis", "")
                     or getattr(d, "antithesis", "") == "[deliberation unavailable]"):
                 return None
+            if leaving():
+                return None
 
-            # 3) CRITIC-only wall inputs, then fuzzy + conservative assessment.
-            coherence = self._critic_coherence(candidate, d.synthesis)
-            thesis_score = self._critic_coherence(candidate, d.thesis)
-            antithesis_score = self._critic_coherence(candidate, d.antithesis)
+            # CRITIC-only wall inputs, then fuzzy + conservative assessment.
+            coherence = critic(d.synthesis)
+            thesis_score = critic(d.thesis)
+            antithesis_score = critic(d.antithesis)
             assessment = collaborate.at_wall(
                 coherence, thesis_score, antithesis_score,
                 cutoff=self.wall_act_cutoff, low_a=self.wall_coherence_floor,
                 low_b=self.wall_coherence_ceiling, margin_b=self.wall_balance_margin)
-            if not assessment.is_wall:
+            if not assessment.is_wall or leaving():
                 return None
 
             # A real wall is being surfaced: arm the cooldown + session cap so we
@@ -2085,35 +2141,58 @@ class ThreadSession:
             self._wall_last_ask_turn = getattr(self, "_assistant_turn_count", 0)
             self._wall_ask_count = getattr(self, "_wall_ask_count", 0) + 1
 
-            # 4) Surface the lean as a QUESTION (about her reasoning, not a fact).
+            # Surface the lean as a QUESTION (about her reasoning, not a fact).
             question = collaborate.compose_question(
                 lean=d.synthesis, because=d.thesis, pause=d.antithesis)
-            try:
-                user_reply = ask_fn(question) or ""
-            except Exception:
-                user_reply = ""
-            kind = collaborate.classify_response(user_reply)
+            self._wall_pending = {"d": d, "assessment": assessment,
+                                  "stage": "lean", "reply": ""}
+            return question
+        except Exception as e:
+            logger.error(f"collaborative wall skipped: {e}")
+            return None
 
-            # 5) Probe a bare 'agree' ONLY when contested AND deciding (never needy).
-            if kind == "agree" and collaborate.should_probe(kind, bool(d.contested)):
-                try:
-                    probe = ask_fn(
-                        "  (You agree — is there a specific reason that tips it, "
-                        "or shall I take the yes as-is?)") or ""
-                except Exception:
-                    probe = ""
-                if collaborate.classify_response(probe) == "counter":
-                    kind, user_reply = "counter", (probe or user_reply)
+    def wall_dismiss(self) -> dict | None:
+        """The open question went unanswered (skipped, or the conversation moved
+        on). Nothing is folded or promoted; the skip is logged."""
+        return self.wall_reply("").get("event")
 
-            # 6) IGNORE -> no signal folded, nothing promoted. Log + return.
+    def wall_reply(self, text: str) -> dict:
+        """Step 3: take the user's answer to the open question.
+
+        Returns {"ask": probe} when a bare yes on a contested lean needs one
+        follow-up, otherwise {"event": wall_event, "say": outcome in plain
+        words}. With no open question, or on any error: {"event": None}.
+        """
+        pending = getattr(self, "_wall_pending", None)
+        if not pending:
+            return {"event": None}
+        try:
+            import collaborate
+            from deliberation import deliberate
+            d, assessment = pending["d"], pending["assessment"]
+            text = text or ""
+
+            if pending["stage"] == "lean":
+                kind, user_reply = collaborate.classify_response(text), text
+                # Probe a bare 'agree' ONLY when contested AND deciding (never needy).
+                if kind == "agree" and collaborate.should_probe(kind, bool(d.contested)):
+                    pending["stage"], pending["reply"] = "probe", text
+                    return {"ask": collaborate.PROBE}
+            else:
+                kind, user_reply = "agree", pending["reply"]
+                if collaborate.classify_response(text) == "counter":
+                    kind, user_reply = "counter", (text or user_reply)
+            self._wall_pending = None
+
+            # IGNORE -> no signal folded, nothing promoted. Log + return.
             if kind == "ignore":
                 ev = collaborate.wall_event(
                     assessment, d.synthesis, kind,
                     synthesis_changed=False, promoted=False)
                 self._write_collab_event(ev, provenance=None)
-                return ev
+                return {"event": ev, "say": ""}
 
-            # 7) Fold the SIGNAL back into synthesis (NEVER an auto-commit).
+            # Fold the SIGNAL back into synthesis (NEVER an auto-commit).
             final_text = d.synthesis
             final_dissent = d.antithesis if d.contested else ""
             final_agreement = float(getattr(d, "agreement", 0.5))
@@ -2146,9 +2225,9 @@ class ThreadSession:
                     final_dissent = user_reply.strip()
                     adopted = False
 
-            # 8) EXISTING belief friction (NO bypass, NO auto-promote): the folded
-            #    synthesis goes through promote_belief exactly like any deliberated
-            #    belief; a conflict resolves via the existing deliberation path.
+            # EXISTING belief friction (NO bypass, NO auto-promote): the folded
+            # synthesis goes through promote_belief exactly like any deliberated
+            # belief; a conflict resolves via the existing deliberation path.
             promoted = False
             try:
                 outcome = self.mcm.promote_belief(
@@ -2168,7 +2247,7 @@ class ThreadSession:
             except Exception as e:
                 logger.error(f"collaborative belief promotion skipped: {e}")
 
-            # 9) Mandatory provenance (overruled dissent KEPT) + auditable event.
+            # Mandatory provenance (overruled dissent KEPT) + auditable event.
             prov = collaborate.build_provenance(
                 user_text=user_reply, adopted=adopted,
                 derivation=(f"thesis={d.thesis[:80]} | antithesis={d.antithesis[:80]}"
@@ -2179,10 +2258,12 @@ class ThreadSession:
                 synthesis_changed=synthesis_changed, promoted=promoted)
             self._write_collab_event(ev, provenance=prov)
             self._caution_wall_fired = True
-            return ev
+            return {"event": ev,
+                    "say": collaborate.outcome_text(ev, final_text)}
         except Exception as e:
             logger.error(f"collaborative wall skipped: {e}")
-            return None
+            self._wall_pending = None
+            return {"event": None}
 
     def _resolve_belief_conflict(self, new_text: str, new_dissent: str,
                                  new_agreement: float, new_contested: bool) -> None:
