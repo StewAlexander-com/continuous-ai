@@ -14,7 +14,7 @@ def _prefs(**kw):
 def test_soft_floor_meta_still_speaks_greeting_lead():
     # The Hi Aida failure mode: clean greeting + meta footnote with '=' / scores.
     reply = (
-        "Hi Stew — ready when you are today.  \n\n"
+        "Hi Sam — ready when you are today.  \n\n"
         "*(BLUF: Short, action-oriented, and aligned with your top priority "
         "(BLUF=0.69) and recent threads.)*"
     )
@@ -22,7 +22,7 @@ def test_soft_floor_meta_still_speaks_greeting_lead():
     assert blocked and why in V._SOFT_FLOOR_REASONS
     spoken, note = V.route(reply, _prefs(), speak_bias=True, turn_weight="light")
     assert spoken is not None
-    assert spoken.startswith("Hi Stew")
+    assert spoken.startswith("Hi Sam")
     assert "BLUF=0.69" not in spoken
     assert "soft-floor recover" in note or "spoke" in note
     assert spoken in reply
@@ -58,11 +58,11 @@ def test_light_turn_forces_speak_preference():
 
 def test_caution_does_not_mute_light_greetings():
     spoken, note = V.route(
-        "Hi Stew! Ready when you are.",
+        "Hi Sam! Ready when you are.",
         _prefs(), speak_bias=True,
         turn_weight="light", caution_band=2,
     )
-    assert spoken is not None and "Hi Stew" in spoken
+    assert spoken is not None and "Hi Sam" in spoken
     assert "caution" not in note
     print("[PASS] light greeting speaks under caution RESTRAINED")
 
@@ -79,7 +79,7 @@ def test_caution_still_suppresses_substantive():
 
 def test_spoken_invariant_holds():
     batch = [
-        "Hi Stew — ready today.  \n\n*(BLUF=0.69 score)*",
+        "Hi Sam — ready today.  \n\n*(BLUF=0.69 score)*",
         "Good morning!",
         "Here is the answer. " + ("Detail. " * 40),
         "intro line.\n```\ncode\n```\n",

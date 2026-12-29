@@ -176,8 +176,8 @@ def test_timeout_keeps_partial_hits():
 
 def test_desktop_and_seedling_text_query_is_fast():
     """Regression: allowlisting Desktop must not 30s-empty SearchDenied."""
-    seedling = "/Users/stewartalexander/seedling"
-    desktop = "/Users/stewartalexander/Desktop"
+    seedling = str(Path.home() / "seedling")
+    desktop = str(Path.home() / "Desktop")
     if not (rs.rg_binary() and Path(seedling).is_dir() and Path(desktop).is_dir()):
         print("[SKIP] desktop+seedling speed check needs rg + those dirs")
         return

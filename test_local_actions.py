@@ -185,7 +185,7 @@ def test_ordinary_conversation_is_not_hijacked():
         "what should I work on next?",
         "tell me about decorators",
         "how does the caution controller decide?",
-        "remember that I live in Mebane",
+        "remember that I live in Riverton",
         "what's above the fold on a landing page",   # 'above' without a target
         "",
     ):

@@ -35,8 +35,8 @@ def test_confident_substantive_turn_skips():
         caution_d=0.05,
         last_coherence=0.82,
         turns_since_correction=None,
-        user_input="What time zone is Mebane in?",
-        reply_text="Mebane, North Carolina is in the US Eastern time zone.",
+        user_input="What time zone is Riverton in?",
+        reply_text="Riverton, North Carolina is in the US Eastern time zone.",
     ))
     check(not a.should_deliberate, "confident coherent turn -> skip")
 

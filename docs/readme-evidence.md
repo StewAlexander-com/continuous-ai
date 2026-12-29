@@ -55,7 +55,7 @@ These require a running local model and may take time. `confab-eval` runs the sm
 
 ## Memory, correction, and quality
 
-The existing [demo GIF](assets/demo.gif) records a memory-only example: teach a location, close the session, and restore context. It predates the additional steps in the [current demo recorder](../scripts/record_demo.py). It is not evidence that every correction or answer is accurate.
+The [demo recorder](../scripts/record_demo.py) replays a short local session: teach a fact, correct it, decline to invent, and restore context. No recording is published at present. A recording would not be evidence that every correction or answer is accurate.
 
 A prior [style experiment](design/l3-eval-results.md) compared two saved-context states over 16 paired answers and found more of the targeted writing-style markers. Its own limitations state that a blind judgment of answer quality was not run. More stylistic conformity is not evidence of more correct or useful answers.
 

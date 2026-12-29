@@ -8,13 +8,13 @@ from schemas import ContextState, PersonaMemory, PersonaFact
 
 def test_parse_correction():
     # fires on explicit wrong + replacement
-    p = session._parse_correction("That's wrong, the correct location is Mebane, NC")
+    p = session._parse_correction("That's wrong, the correct location is Riverton, NC")
     assert p is not None, "should detect correction"
-    assert "mebane" in (p["replacement"] or "").lower(), p
+    assert "riverton" in (p["replacement"] or "").lower(), p
     print("ok: parse explicit 'correct ... is'")
 
     # 'X not Y' contrastive
-    p = session._parse_correction("I'm in Mebane NC not California")
+    p = session._parse_correction("I'm in Riverton NC not California")
     # this phrasing has no trigger word -> should NOT fire (avoid false positives)
     assert p is None, f"casual statement must not fire: {p}"
     print("ok: casual 'not' statement does not fire")
@@ -89,10 +89,10 @@ def test_match_and_apply():
     # removing fact 2 then adding replacement
     removed = m.remove_persona_fact(2)
     assert "astrobiology" in removed.text.lower()
-    m.promote_persona_fact("The user is in Mebane, NC; a network security engineer.", "identity", "t")
+    m.promote_persona_fact("The user is in Riverton, NC; a network security engineer.", "identity", "t")
     texts = [f.text for f in m.persona_facts()]
     assert not any("astrobiology" in t.lower() for t in texts)
-    assert any("mebane" in t.lower() for t in texts)
+    assert any("riverton" in t.lower() for t in texts)
     # Second Arrow must be untouched
     assert any("Second Arrow" in t for t in texts), "must not delete unrelated facts"
     print("ok: prune+replace keeps unrelated facts intact")
@@ -108,8 +108,8 @@ def test_locator_noise():
 
     # stale value survives
     loc2 = session._correction_locator("that's wrong I do security not astrobiology",
-                                       "Mebane NC",
-                                       "that's wrong, the correct location is Mebane NC; I do security not astrobiology")
+                                       "Riverton NC",
+                                       "that's wrong, the correct location is Riverton NC; I do security not astrobiology")
     assert "astrobiology" in loc2, loc2
     print("ok: locator keeps the stale value")
 
@@ -132,7 +132,7 @@ def test_meta_directive_filter():
     for real in [
         "Remember the Second Arrow: separate pain from suffering",
         "your name is Aida",
-        "remember I live in Mebane, NC",
+        "remember I live in Riverton, NC",
     ]:
         assert not session._is_meta_directive(real), f"false positive: {real!r}"
         assert session._extract_user_directives([real]), f"real fact must promote: {real!r}"
@@ -205,11 +205,11 @@ def test_attach_body_does_not_trigger_correction():
     from schemas import PersonaFact
 
     body = (
-        "[USER-ATTACHED FILE: mebane-weather-radar-widget.html]\n"
+        "[USER-ATTACHED FILE: riverton-weather-radar-widget.html]\n"
         "// apply current zoom/play/fallback state to the map so the correct "
         "radar is visible.\n"
         "// call after any change that affects what should be shown\n\n"
-        "The user attached mebane-weather-radar-widget.html (shown above) "
+        "The user attached riverton-weather-radar-widget.html (shown above) "
         "and asks: Any obvious improvements?"
     )
     # Bare scan of the full turn WOULD fire (that's the bug).
@@ -229,7 +229,7 @@ def test_attach_body_does_not_trigger_correction():
     s._correction_count = 0
     s._memory_notices = []
     s.mcm = _FakeMCM([
-        PersonaFact(text="The user is Stew Alexander, based in Mebane, NC.", kind="identity"),
+        PersonaFact(text="The user is Sam Rivera, based in Riverton, NC.", kind="identity"),
         PersonaFact(
             text="The user attached index.html (shown above) and asks: summarize",
             kind="preference",
@@ -267,7 +267,7 @@ def test_correction_reaches_the_model_window():
     with no trace of the fix — and the model asserted the stale value in the
     same breath as confirming the correction.
     """
-    original = "Remember that I live in Mebane, North Carolina."
+    original = "Remember that I live in Riverton, North Carolina."
     messages = [
         {"role": "system", "content": "SYSTEM PROMPT"},
         {"role": "user", "content": original},
@@ -295,7 +295,7 @@ def test_correction_reaches_the_model_window():
     body = injected[0]["content"]
     assert body.startswith("SYSTEM PROMPT"), body
     assert "Durham, North Carolina" in body, body
-    assert "Mebane" in body, body
+    assert "Riverton" in body, body
     assert "do not repeat that superseded wording" in body, body
     assert "CURRENT: Durham, North Carolina" in body, body
 
@@ -312,7 +312,7 @@ def test_inject_is_noop_without_corrections():
 
 
 def test_supersession_marks_every_matching_turn_once():
-    original = "Remember that I live in Mebane, North Carolina."
+    original = "Remember that I live in Riverton, North Carolina."
     messages = [
         {"role": "system", "content": "S"},
         {"role": "user", "content": original},

@@ -137,9 +137,9 @@ def test_uncontested_skips_synthesis():
     def mock_chat(model, messages):
         calls.append(1)
         return "NO SUBSTANTIVE OBJECTION"
-    d = deliberate("The user is named Stew.", "t-consensus", mock_chat, "m")
+    d = deliberate("The user is named Sam.", "t-consensus", mock_chat, "m")
     assert d.contested is False
-    assert d.synthesis == "The user is named Stew."   # thesis kept
+    assert d.synthesis == "The user is named Sam."   # thesis kept
     assert d.agreement >= 0.9                          # consensus = suspect
     assert "low-information" in d.note
     assert len(calls) == 1, "uncontested path skips the synthesis call"

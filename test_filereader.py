@@ -341,7 +341,7 @@ def test_list_directory_and_load_path():
 
 
 def test_soft_absolute_users_missing_slash():
-    target = "/Users/stewartalexander/stewalexander-com-git/network-attack-visualizer/index.html"
+    target = os.path.expanduser("~") + "/stewalexander-com-git/network-attack-visualizer/index.html"
     if not os.path.isfile(target):
         print("[SKIP] soft absolute — sample path not on this machine")
         return
@@ -373,11 +373,11 @@ def test_soft_absolute_users_missing_slash():
 
 
 def test_suggest_index_stem_after_soft_absolute():
-    parent = "/Users/stewartalexander/stewalexander-com-git/network-attack-visualizer"
+    parent = os.path.expanduser("~") + "/stewalexander-com-git/network-attack-visualizer"
     if not os.path.isdir(parent):
         print("[SKIP] index stem suggest — sample dir not on this machine")
         return
-    attempted = f"Users/stewartalexander/stewalexander-com-git/network-attack-visualizer/index"
+    attempted = parent.lstrip("/") + "/index"
     cands = fr.rank_path_candidates(attempted)
     assert any(c.rstrip("/").endswith("index.html") for c in cands), cands
     print("[PASS] missing-slash + bare 'index' suggests index.html")

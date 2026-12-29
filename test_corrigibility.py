@@ -110,7 +110,7 @@ def test_uncontested_deliberation_still_one_call():
     def mock_chat(model, messages):
         calls.append(1)
         return "NO SUBSTANTIVE OBJECTION"
-    d = deliberate("The user is named Stew.", "t-consensus", mock_chat, "m")
+    d = deliberate("The user is named Sam.", "t-consensus", mock_chat, "m")
     assert d.contested is False
     assert len(calls) == 1
     assert d.extra.get("disconfirmers") is None
@@ -313,10 +313,10 @@ def test_user_corrections_still_apply():
         s.mcm = _M()
         s._apply_correction = S.ThreadSession._apply_correction.__get__(s)
         s._record_supersession = S.ThreadSession._record_supersession.__get__(s)
-        out = s._apply_correction(0, "Mebane, NC", "identity")
+        out = s._apply_correction(0, "Riverton, NC", "identity")
         assert "corrected" in out
         texts = [f.text for f in s.mcm.persona_facts()]
-        assert any("Mebane" in t for t in texts)
+        assert any("Riverton" in t for t in texts)
         assert not any("California" in t for t in texts)
         evs = C.load_correction_events()
         assert evs and evs[-1]["state_changed"] is True

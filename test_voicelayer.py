@@ -27,7 +27,7 @@ def test_floor_blocks_dangerous():
         "url": "see https://example.com/x",
         "path": "open /etc/passwd please",
         "home path": "it's in ~/secrets/key",
-        "windows path": "at C:\\Users\\stew\\id",
+        "windows path": "at C:\\Users\\sam\\id",
         "long number": "the port is 8080443",
         "key-shaped": "token AKIA1234567890ABCDEFG",
         "shell": "now sudo systemctl restart",
