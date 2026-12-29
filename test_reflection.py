@@ -11,7 +11,7 @@ import sys, types
 if "ollama" not in sys.modules:
     sys.modules["ollama"] = types.ModuleType("ollama")
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from schemas import ContextState, DeliberatedBelief, ThreadDelta
 import reflection as R
@@ -101,8 +101,11 @@ def test_mining_excludes_gated_quarantined_emergent_and_known():
 
 def test_contradiction_pairs_detects_latent_polarity_clash():
     st = ContextState()
-    older = _belief("local caching always improves pipeline throughput")
-    newer = _belief("local caching never improves pipeline throughput")
+    # Set the times: two beliefs made in one tick of a coarse clock would tie.
+    now = datetime.now(timezone.utc)
+    older = _belief("local caching always improves pipeline throughput",
+                    formed_at=now - timedelta(minutes=1))
+    newer = _belief("local caching never improves pipeline throughput", formed_at=now)
     agree = _belief("streaming tokens lowers perceived latency")
     st.beliefs.beliefs = [older, newer, agree]
     pairs = R.contradiction_pairs(st)

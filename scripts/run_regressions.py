@@ -137,12 +137,14 @@ def main():
                                   status=status, skips=len(gaps), gaps=gaps))
         print(status, name, "skips:", len(gaps), *gaps, flush=True)
         if not ok:
-            print(result.stdout[-1800:])
-            record(args.output, data)
-            return 1
+            print(result.stdout[-1800:], flush=True)
+    record(args.output, data)
+    failed = [case["id"] for case in data["cases"] if case["status"] != "pass"]
+    if failed:
+        print(len(failed), "failed:", ", ".join(failed))
+        return 1
     print(len(names), "scripts passed; internal optional skips:",
           sum(c["skips"] for c in data["cases"]))
-    record(args.output, data)
     return 0
 
 
