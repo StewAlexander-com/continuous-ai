@@ -2567,8 +2567,9 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
                 # When enabled AND this turn's deliberation genuinely hit a wall,
                 # Aida surfaces her lean as a QUESTION and folds the answer back
                 # through the EXISTING belief friction (never an auto-promote).
-                # Most turns do nothing and return immediately. Interactive only
-                # (needs a real stdin to ask); skipped on piped input.
+                # Most turns do nothing and return immediately. Here the ask
+                # waits on the keyboard, so it is skipped on piped input. The
+                # browser uses the same steps without waiting (local_ui.App.weigh).
                 if (getattr(session, "collaborative_wall_enabled", False)
                         and sys.stdin.isatty()):
                     def _ask_at_wall(q: str) -> str:
@@ -2579,7 +2580,12 @@ def _cmd_chat_body(config: dict, fresh: bool = False) -> None:
                         except (EOFError, KeyboardInterrupt):
                             return ""
                     try:
-                        session.collaborative_wall(user_input, response, _ask_at_wall)
+                        if session.collaborative_wall(user_input, response, _ask_at_wall):
+                            # Say what the answer did, so the exchange never
+                            # ends in silence (same words as the browser).
+                            said = getattr(session, "_wall_outcome", "")
+                            if said:
+                                print("\n  " + said.replace("\n", "\n  ") + "\n")
                         for notice in getattr(session, "_memory_notices", []):
                             if "wall" in notice:
                                 print("  " + ui.dim(notice))

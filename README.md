@@ -44,7 +44,7 @@ For articles, Aida looks for labeled publication and update dates near the begin
 
 ### Mutualism<a name="mutualism--the-third-option"></a>
 
-**Aida is built around mutualism:** you contribute context and judgment, and Aida contributes suggestions you can question and correct. It can also ask for your help when a conversation gets difficult. The aim is for both contributions to improve the work. That benefit has not yet been measured, and the design makes no claim about AI consciousness.
+**Aida is built around mutualism:** you contribute context and judgment, and Aida contributes suggestions you can question and correct. It can also ask for your help when a conversation gets difficult: when Aida is unsure of a view she has just reached, and the case for and against it is evenly balanced, she shows which way she leans and what gives her pause, and asks whether you agree. You can agree, give your own view or skip, and she tells you what she did with your answer. She asks rarely, a few times a session at most, in the browser and the terminal. The iPhone page does not show these questions yet. The aim is for both contributions to improve the work. That benefit has not yet been measured, and the design makes no claim about AI consciousness.
 
 ## Try Aida<a name="quickstart"></a><a name="platform-support"></a>
 

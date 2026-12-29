@@ -45,6 +45,8 @@ async function page(store,hash="",mode="ok",phone=false){
     if(mode==="offline"||(mode==="lost"&&action==="chat"))throw Error("Offline");
     const status=mode==="expired"||mode==="expireOnSend"&&action==="chat"?403:200;
     const data=phone&&action==="finish"?{quitting:true}:
+      action==="doctor"&&mode==="ask-reload"?{models:[],document_limit:7*2**20,document_review_enabled:true,chat:"local",review:"local",
+        ask:{state:"asking",id:4,question:"I'm leaning toward: A"}}:
       action==="doctor"&&mode.startsWith("routing")?
       {backend:"ollama",models:["qwen3:30b-a3b","gemma3:4b","qwen3.8:27b"],chat:"qwen3:30b-a3b",review:"gemma3:4b",
        routing:mode==="routing-off"?{deep_model:"",easy_model:""}:{deep_model:"qwen3.8:27b",easy_model:"gemma3:4b"},
@@ -57,6 +59,11 @@ async function page(store,hash="",mode="ok",phone=false){
         {id:"test",stage:"Writing reply",completed:52,total:0,unit:"draft characters",elapsed:315,idle:0,cancellable:false}:
       action==="review-status"?{done:true,answer:{text:"Done",enabled:false}}:
       action==="doctor"?{models:[],document_limit:7*2**20,document_review_enabled:true,chat:"local",review:"local",active_session:mode==="active"}:
+      action==="chat"&&mode==="ask"?{text:"reply",enabled:false,weighing:true}:
+      action==="ask-status"?{state:"asking",id:1,question:"I'm leaning toward: A\nDo you agree, or do you see it differently?"}:
+      action==="ask-answer"&&JSON.parse(opts.body).id===1&&JSON.parse(opts.body).text==="yes"?
+        {state:"asking",id:2,followup:true,question:"You agree. Is there a specific reason?",say:""}:
+      action==="ask-answer"?{state:"idle",id:2,question:"",say:"Thank you. I've kept that as a view we reached together."}:
       action==="chat"?{text:"reply",enabled:false}:{enabled:false,mode:"normal"};
     return {status,ok:status===200,json:async()=>({data})};
   }};
@@ -311,4 +318,70 @@ test("iPhone End session quits once, then a resumed icon reconnects without rese
   assert.equal(p.get("chat").hidden,false);
   assert.equal(p.get("send").disabled,false);
   assert.deepEqual(p.calls.map(([action])=>action),["doctor","voice","finish","doctor","voice"]);
+});
+
+// ---- When Aida is stuck she asks for the user's view ----
+const made=(p,text)=>p.created.map(x=>x[1]).filter(el=>el.textContent===text);
+test("her question appears in the thread and one tap answers it",async()=>{
+  const p=await page(new Map(),"#fixture","ask");
+  await p.send();
+  await turn();
+  const chat=p.calls.find(x=>x[0]==="chat")[2];
+  assert.equal(chat.ask,true);
+  assert.equal(p.calls.filter(x=>x[0]==="ask-status").length,1);
+  const log=p.get("messages").children;
+  const card=log[log.length-1];
+  assert.equal(card.className,"bubble ask");
+  assert.equal(card["aria-label"],"Aida asks for your view");
+  assert.match(card.children[1].textContent,/^I'm leaning toward: A/);
+  assert.equal(made(p,"I agree").length,1);
+  assert.equal(made(p,"Skip").length,1);
+  made(p,"I agree")[0].click();
+  await turn();await turn();
+  const first=p.calls.find(x=>x[0]==="ask-answer")[2];
+  assert.deepEqual([first.id,first.text],[1,"yes"]);
+  assert.equal(made(p,"I agree.").length,1);
+  assert.equal(p.get("thinking").hidden,true);
+  // A bare yes got one follow-up, which can be left as a plain yes.
+  assert.equal(made(p,"Take my yes as-is").length,1);
+  made(p,"Take my yes as-is")[0].click();
+  await turn();await turn();
+  const second=p.calls.filter(x=>x[0]==="ask-answer")[1][2];
+  assert.deepEqual([second.id,second.text,second.as_is],[2,"",true]);
+  assert.equal(made(p,"Thank you. I've kept that as a view we reached together.").length,1);
+});
+test("a different view needs words, and a new message skips the question",async()=>{
+  const p=await page(new Map(),"#fixture","ask");
+  await p.send();
+  await turn();
+  const send=made(p,"Send my view")[0];
+  assert.equal(send.hidden,true);
+  made(p,"I see it differently")[0].click();
+  assert.equal(send.hidden,false);
+  send.click();
+  await turn();
+  assert.equal(p.get("notice").textContent,"Write your view first.");
+  assert.equal(p.calls.some(x=>x[0]==="ask-answer"),false);
+  await p.send();
+  await turn();
+  assert.equal(made(p,"Skipped.").length,1);
+  assert.equal(p.calls.some(x=>x[0]==="ask-answer"),false);
+});
+test("no question, no extra requests; the phone never asks for one",async()=>{
+  const quiet=await page(new Map(),"#fixture");
+  await quiet.send();
+  await turn();
+  assert.equal(quiet.calls.some(x=>x[0]==="ask-status"),false);
+  const phone=await page(new Map(),"#fixture","ask",true);
+  await phone.send();
+  await turn();
+  assert.equal(phone.calls.find(x=>x[0]==="chat")[2].ask,false);
+  assert.equal(phone.calls.some(x=>x[0]==="ask-status"),false);
+});
+test("a reload picks an open question back up",async()=>{
+  const p=await page(new Map(),"#fixture","ask-reload");
+  await turn();
+  assert.equal(p.calls.filter(x=>x[0]==="ask-status").length,1);
+  const log=p.get("messages").children;
+  assert.equal(log[log.length-1].className,"bubble ask");
 });
