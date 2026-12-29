@@ -1,0 +1,26 @@
+flowchart TB
+    start["Your message<br/>hidden characters removed"]
+    recall{"Asking about<br/>past chats?"}
+    records["Answer from<br/>saved records"]
+    route["Pick a model<br/>only if routing is on"]
+    code{"A correction, or<br/>a request she must<br/>not guess at?"}
+    fixed["Answer in code"]
+    save["Save anything you<br/>asked her to remember"]
+    build["Build the prompt<br/>memory, guards, clock,<br/>caution, dials,<br/>recent messages"]
+    model(["Chat model writes a draft"])
+    checks["Clean the draft<br/>remove leaked reasoning"]
+    extra(["Extra check"])
+    reply["Your reply"]
+    after(["Later, in the background<br/>the critic grades it,<br/>new ideas are weighed"])
+
+    start --> recall
+    recall -- yes --> records
+    recall -- no --> route --> code
+    code -- yes --> fixed
+    code -- no --> save --> build --> model --> checks --> reply
+    checks -. caution high .-> extra -.-> reply
+    reply --> after
+    after -. adjusts<br/>caution<br/>next time .-> build
+
+    classDef model fill:#fdebd3,stroke:#b8650f,color:#101b25
+    class model,extra,after model
