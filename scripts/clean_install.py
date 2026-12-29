@@ -100,14 +100,26 @@ def text_of(path):
         return ""
 
 
-def find_leaks(markers, sources):
-    """Return (label, marker index) pairs. The term itself is never printed."""
+def find_leaks(markers, sources, own=()):
+    """Return (label, marker index, context) triples.
+
+    `own` lists the temporary folders this run created. The system temp folder
+    often sits inside the builder's home (Windows), so those paths are masked
+    first: the installation naming its own folder is not a leak."""
+    def flat(text):  # one spelling for C:\\Users\\x (JSON), C:\Users\x and C:/Users/x
+        return re.sub(r"\\+", "/", text)
+
+    masks = sorted({flat(str(path)) for path in own}, key=len, reverse=True)
     hits = []
-    for index, marker in enumerate(markers):
-        pattern = re.compile(r"(?<!\w)" + re.escape(marker) + r"(?!\w)", re.I)
-        for label, body in sources:
-            if pattern.search(body) or pattern.search(body.replace("\\\\", "\\")):
-                hits.append((label, index))
+    for label, body in sources:
+        body = flat(body)
+        for mask in masks:
+            body = re.sub(re.escape(mask), "<clean-install>", body, flags=re.I)
+        for index, marker in enumerate(markers):
+            found = re.search(r"(?<!\w)" + re.escape(flat(marker)) + r"(?!\w)", body, re.I)
+            if found:
+                context = body[max(0, found.start() - 60):found.end() + 60]
+                hits.append((label, index, " ".join(context.split())))
     return hits
 
 
@@ -142,6 +154,7 @@ def main():
     record = {"model": "stand-in (no inference)", "private_terms": len(private), "steps": []}
     with tempfile.TemporaryDirectory(prefix="clean-install-") as temp:
         base = Path(temp).resolve()
+        own = (base, Path(temp))  # long and short (8.3) spellings can differ on Windows
         zipfile.ZipFile(io.BytesIO(blob)).extractall(base)
         install, home = base / "continuous-ai", base / "home"
         home.mkdir()
@@ -196,15 +209,18 @@ def main():
                     continue
                 sources.append((f"{label}: {rel}", text_of(path)))
         record["files_scanned"] = sum(1 for label, _ in sources if ": " in label)
-        leaks = find_leaks(markers, sources)
+        leaks = find_leaks(markers, sources, own)
         server.shutdown()
 
-    record["leaks"] = [{"where": where, "marker": kinds[index]} for where, index in leaks]
+    # Context is shown for paths only. A private term is never printed or recorded.
+    record["leaks"] = [dict({"where": where, "marker": kinds[index]},
+                            **({"context": context} if index < len(paths) else {}))
+                       for where, index, context in leaks]
     if args.output:
         args.output.parent.mkdir(exist_ok=True, parents=True)
         args.output.write_text(json.dumps(record, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     for item in record["leaks"]:
-        print("LEAK", item["marker"], "in", item["where"])
+        print("LEAK", item["marker"], "in", item["where"], *filter(None, ["| " + item["context"]] if "context" in item else []))
     check(not leaks, "nothing from the build machine reached the prompts, output or saved files")
     print("Clean install passed. No model ran; this does not measure answer quality.")
     return 0
