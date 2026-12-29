@@ -8,6 +8,7 @@ import time
 import os
 from pathlib import Path
 import secrets
+import socket
 from socketserver import TCPServer
 import tempfile
 import threading
@@ -359,6 +360,23 @@ def make_server(app, *, phone=None):
             self.send_header("Content-Length",str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+            self.refused = self.command == "POST" and status >= 400
+
+        def finish(self):
+            # A refusal can come before the upload has all arrived. Closing
+            # then drops the connection, and the browser reports a lost
+            # connection instead of the reason. The answer is already sent, so
+            # say "done" and discard the rest, for a limited time.
+            if getattr(self, "refused", False):
+                try:
+                    self.connection.shutdown(socket.SHUT_WR)
+                    self.connection.settimeout(2)
+                    deadline = time.monotonic() + 30
+                    while time.monotonic() < deadline and self.connection.recv(1024*1024):
+                        pass
+                except OSError:
+                    pass
+            super().finish()
 
         def do_GET(self):
             files={"/":("local_ui/index.html","text/html"),"/app.js":("local_ui/app.js","text/javascript"),

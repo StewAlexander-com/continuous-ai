@@ -29,7 +29,7 @@ Local model calls go through `llm.py`. The one exception is an optional online c
 | Pick a model | `routing.py`, `care.py`, `dials.py` | Off until you set a deep model. When on, an uncertain quick reply is graded at once and may get a second look from the deep model. |
 | Answer in code | `session.py` | Covers memory corrections, reading web links, and questions about output she was never shown. |
 | Save on request | `mcm.py` | "Remember that…" is saved in your words, before she replies. |
-| Build the prompt | `guards.py`, `voice.py`, `time_context.py`, `caution.py`, `dials.py` | These are added to a copy. Your stored conversation isn't changed. |
+| Build the prompt | `mcm.py`, `guards.py`, then `voice.py`, `time_context.py`, `caution.py`, `dials.py` | Memory and guards are loaded once, when the session starts. The rest is worked out for each message and added to a copy, so your stored conversation isn't changed. |
 | Extra check | `verify.py` | The draft is held back until this finishes. |
 | Afterwards | `critic.py`, `deliberation.py` | You don't wait for either one. |
 
@@ -40,6 +40,22 @@ Local model calls go through `llm.py`. The one exception is an optional online c
 <sub>[Diagram source](assets/code-map/document.mmd)</sub>
 
 Quotations are always checked against the extracted text, never against the notes. On a long document she writes from the notes, so quotations fail more often. If nothing in the draft stands apart from the failed quotations, or the check itself can't run, the whole draft is withheld. Any reply changed by this check isn't graded or learned from.
+
+## Follow a real message
+
+To see which path a message took, send her one, then open the newest `logs/events_*.jsonl`. Each line is one event, in order.
+
+| Event | Tells you |
+| --- | --- |
+| `route` | Which model was chosen, and why. Only when routing is on |
+| `dials` | She was asked what she might be missing, or to test for a second judgment |
+| `reply_stats` | How long the model spent reading and writing, and how much it reasoned |
+| `cove_verify` | The extra check ran |
+| `quote_check` | Quotations failed, and what she showed instead |
+| `chat_turn` | The reply was kept as written. Answers given in code, and reviews changed by the quote check, don't have one |
+| `critic_eval` | The grade |
+
+These files stay on your computer. They can include short pieces of what you typed, so look before sharing one.
 
 ## What she keeps, and when
 
@@ -168,6 +184,22 @@ What you state and what she concludes are stored separately, and weighing her ow
 
 </details>
 
+## Words you'll meet in the code
+
+| Word | Means |
+| --- | --- |
+| Seedling | The project's first name, still used in file and folder names |
+| MCM | Mutable Context Map: her memory while she is running |
+| Persona fact | Something you stated about yourself or asked her to remember |
+| Belief | An idea of her own that was argued over before being kept |
+| Delta | The summary saved when a session ends |
+| Coherence | The critic's grade for a reply, from 0 to 1 |
+| Osmosis | Beliefs gaining or losing weight through use, and passages kept from documents |
+| Quarantined | Set aside and no longer used, but not deleted |
+| Emergent | Her own note that something surprised her. Kept in the transcript, hidden on screen |
+| Wall | A point where neither side of her own argument is convincing |
+| Shadow | A separate experiment that never reaches live chat |
+
 ## Names that are easy to mix up
 
 | This | Is not | |
@@ -194,6 +226,6 @@ What you state and what she concludes are stored separately, and weighing her ow
 python scripts/run_regressions.py
 ```
 
-The automatic checks on GitHub run only some of the test files.
+GitHub also runs every offline test on Linux, Windows and macOS for each pull request.
 
 This map describes structure, not proof that each part improves her answers. For that, see the [evidence guide](readme-evidence.md).

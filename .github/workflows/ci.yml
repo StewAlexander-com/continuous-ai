@@ -16,7 +16,7 @@ jobs:
   test:
     name: Baseline (${{ matrix.os }}, Python ${{ matrix.python-version }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       PYTHONUTF8: "1"
       GATE_SHELL: ${{ matrix.os == 'windows-latest' && 'pwsh' || 'bash' }}
@@ -149,6 +149,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           python eval.py
+
+      - name: Every offline test, each in its own copy of the project
+        if: matrix.python-version == '3.12'
+        run: python scripts/run_regressions.py
 
       - uses: actions/upload-artifact@v4
         with:
