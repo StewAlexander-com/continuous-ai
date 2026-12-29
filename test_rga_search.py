@@ -321,6 +321,22 @@ def test_path_not_allowlisted_is_specific():
     print("[PASS] PathNotAllowlisted names the folder so the REPL can ask")
 
 
+def test_windows_drive_paths_only_on_windows():
+    saved = rs._WINDOWS
+    try:
+        rs._WINDOWS = True
+        for p in (r"C:\Users\me\notes.txt", "D:/work", r'"C:\My Files\a.txt"', "~/x"):
+            assert rs.looks_like_path(p), p
+        for p in ("in the logs", "TODO: fix", "http://x", "key: value"):
+            assert not rs.looks_like_path(p), p
+        assert rs.parse_allow_arg(r"C:\work") == ("add", r"C:\work")
+        rs._WINDOWS = False
+        assert not rs.looks_like_path(r"x:\d+")
+    finally:
+        rs._WINDOWS = saved
+    print("[PASS] drive paths are paths on Windows, and a regex elsewhere")
+
+
 def test_format_zero_and_hits():
     empty = SearchResult(query="q", hits=[], message="no matching content found")
     assert "no matching content found" in rs.format_search_block(empty)

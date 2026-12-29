@@ -28,6 +28,7 @@ Please keep CI green. The same checks run locally:
 python -m compileall -q *.py     # everything compiles
 python schemas.py                # dataclasses instantiate + serialize
 python eval.py                   # storage + evaluation + failure-mode suite
+python scripts/run_regressions.py  # every offline test (commit first: it tests tracked files)
 ```
 
 The failure-mode suite needs `lancedb`, `pyarrow`, and `pyyaml` but not Ollama, so it runs in CI without a model server.

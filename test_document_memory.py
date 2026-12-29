@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import socket
 import tempfile
 import threading
 import time
@@ -107,6 +108,33 @@ class DocumentMemory(unittest.TestCase):
         self.assertTrue(reply.startswith("Fallback reply"))
         self.assertNotIn("abandoned", reply)
         self.assertEqual(self.s.llm.chat.call_count, 2)
+
+    def test_refused_upload_finishes_and_says_why(self):
+        app = local_ui.App(dict(max_attach_mb=7))
+        server, url = local_ui.make_server(app)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        origin, key = url.split("/#")
+        host, port = origin.removeprefix("http://").split(":")
+
+        def upload(size, first=b""):
+            with socket.create_connection((host, int(port)), 10) as conn:
+                conn.sendall((f"POST /document HTTP/1.1\r\nHost: {host}:{port}\r\nOrigin: {origin}\r\n"
+                              f"X-Aida: {key}\r\nContent-Length: {size}\r\n\r\n").encode() + first)
+                for _ in range(size // 65536):
+                    conn.sendall(bytes(65536))      # raises if she hangs up early
+                    time.sleep(.0002)
+                conn.shutdown(socket.SHUT_WR)
+                with conn.makefile("rb") as reply:
+                    return reply.read().decode()
+
+        def meta(name):
+            return json.dumps(dict(filename=name, text="Review")).encode() + b"\n"
+        self.assertIn("exceeds the size limit", upload(9*2**20))
+        self.assertIn("Unsupported file", upload(5*2**20, meta("tool.exe")))
+        with app.guard:
+            self.assertIn("Aida is busy", upload(5*2**20, meta("report.pdf")))
 
     def test_upload_full_review_memory_and_reload(self):
         app = local_ui.App(dict(max_attach_mb=7, pdf_max_pages=5, pdf_ocr_enabled=False,
