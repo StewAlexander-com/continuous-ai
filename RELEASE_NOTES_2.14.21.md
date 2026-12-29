@@ -11,7 +11,7 @@ Asking a question about an attached file should get an answer about the file —
 
 ## Why this release matters
 
-v2.14.20 hardened guards and local-only defaults. In real use, reviewing a Weebly weather widget with “Any obvious improvements?” opened the correction disambiguation UI: the file body contained `the correct … is`, which matches a legitimate correction trigger meant for turns like “the correct location is Mebane.” Fail-safe listing then dumped every persona fact — including old attach-framing noise — instead of answering the question.
+v2.14.20 hardened guards and local-only defaults. In real use, reviewing a Weebly weather widget with “Any obvious improvements?” opened the correction disambiguation UI: the file body contained `the correct … is`, which matches a legitimate correction trigger meant for turns like “the correct location is [town].” Fail-safe listing then dumped every persona fact — including old attach-framing noise — instead of answering the question.
 
 ## What's new / fixed in 2.14.21
 

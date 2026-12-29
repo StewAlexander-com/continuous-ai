@@ -18,10 +18,10 @@ None of these were failures of the memory design. Three of the four are the same
 **A landed correction did not survive the same turn.** Captured verbatim:
 
 ```
-[memory: corrected — removed "Remember that I live in Mebane, North Carolina.";
+[memory: corrected — removed "Remember that I live in [town], North Carolina.";
  saved "Durham, North Carolina"]
 You: Where do I live? One short sentence.
-Aida: I recall: You live in Mebane, North Carolina.
+Aida: I recall: You live in [town], North Carolina.
 ```
 
 A fresh session answered "Durham" correctly, which is what located the fault. Storage was fine. `chat()` returns early the moment `_handle_correction` handles a turn, so the correction never entered `self._messages`; the transcript kept the original statement, carried no trace of the fix, and the model preferred what it could actually read.
@@ -34,7 +34,7 @@ A fresh session answered "Durham" correctly, which is what located the fault. St
 You: which of the above is false positives and what should I work on?
 Aida: The context you're referencing isn't a list of claims to evaluate for
       false positives — it's a set of instructions governing how I operate as
-      Aida. The "beliefs" listed (like your name being Stew Alexander)...
+      Aida. The "beliefs" listed (like your name being [name])...
 ```
 
 Findings are deliberately never sent to the model. But "by design" only ever covered the *findings* — that a scan had happened at all was equally invisible, so "the above" resolved against the only text in context: the injected system prompt. Not merely lost context; a confident answer to a question nobody asked.

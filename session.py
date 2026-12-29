@@ -419,10 +419,10 @@ def _is_meta_directive(text: str) -> bool:
 # gives the correct replacement, in natural language. Detection is deterministic;
 # the model is never asked which fact to delete (that would re-open the
 # confabulation hole). Examples that should fire:
-#   "that's wrong, I'm in Mebane NC not California"
+#   "that's wrong, I'm in Riverton NC not California"
 #   "correction: my job is network security, not astrobiology"
 #   "actually that's not right - remember I live in North Carolina"
-#   "you have my location wrong; the correct location is Mebane, NC"
+#   "you have my location wrong; the correct location is Riverton, NC"
 _CORRECTION_TRIGGERS = [
     r"that'?s (?:wrong|not right|incorrect|not correct)",
     r"\bthat is (?:wrong|incorrect)\b",
@@ -1720,7 +1720,7 @@ class ThreadSession:
           1) The model flagged its own observation with [EMERGENT] — extract it.
           2) A substantive declarative response (long enough to carry a claim).
         DOUBT-SCOPE GUARD: a candidate that merely restates a user-anchored fact
-        (e.g. the model echoing "your name is Stew") is dropped here so it never
+        (e.g. the model echoing "your name is Sam") is dropped here so it never
         enters the deliberation/doubt machine — the user owns those truths.
         """
         if not response_text:
@@ -2561,10 +2561,10 @@ class ThreadSession:
         breath as confirming the correction. The persona layer was already
         correct; the transcript was the thing lying. Observed verbatim:
 
-            [memory: corrected — removed "Remember that I live in Mebane,
+            [memory: corrected — removed "Remember that I live in Riverton,
              North Carolina."; saved "Durham, North Carolina"]
             You: Where do I live? One short sentence.
-            Aida: I recall: You live in Mebane, North Carolina.
+            Aida: I recall: You live in Riverton, North Carolina.
 
         A fresh session answered "Durham" correctly, which is what proved the
         persistence was fine and located the fault in the live window.

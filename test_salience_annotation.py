@@ -88,10 +88,10 @@ def test_remember_rejects_user_fact_via_guard():
                                     "content": "Streaming reduces perceived latency materially."}])
         # 2) a user-fact assertion -> REJECTED, not stored
         sess._process_annotations([{"kind": "preference", "subject": "y",
-                                    "content": "The user lives in Mebane and is named Stew."}])
+                                    "content": "The user lives in Riverton and is named Sam."}])
         texts = [b.text for b in m._state.beliefs.beliefs]
         assert any("Streaming reduces" in t for t in texts), "legit insight should be stored"
-        assert not any("Mebane" in t for t in texts), "user-fact [REMEMBER] must be rejected"
+        assert not any("Riverton" in t for t in texts), "user-fact [REMEMBER] must be rejected"
         # the stored insight carries source='inferred'
         b = next(b for b in m._state.beliefs.beliefs if "Streaming reduces" in b.text)
         assert b.source == "inferred" and b.kind == "insight"

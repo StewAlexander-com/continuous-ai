@@ -15,10 +15,10 @@ import session as S
 
 def test_pattern_detects_user_facts():
     yes = [
-        "The user's name is Stew and he lives in Mebane.",
-        "The user lives in Mebane, North Carolina.",
+        "The user's name is Sam and he lives in Riverton.",
+        "The user lives in Riverton, North Carolina.",
         "The user named me 'Aida'.",
-        "my name is Stew",
+        "my name is Sam",
         "I live in North Carolina",
         "The user wants me to lead with BLUF.",
         "The user prefers a BLUF format.",
@@ -51,9 +51,9 @@ def test_resemblance_to_stored_persona_fact():
     storage._DB_PATH = Path(tmp) / "db"; storage._db = None
     try:
         m = M.MCM(); m.restore_context(fresh=True)
-        m.promote_persona_fact("my name is Stew and I live in Mebane", "identity", "t1")
+        m.promote_persona_fact("my name is Sam and I live in Riverton", "identity", "t1")
         # An insight that re-states that fact (even reworded) should resemble it.
-        assert m.resembles_persona_fact("The user is named Stew, located in Mebane.")
+        assert m.resembles_persona_fact("The user is named Sam, located in Riverton.")
         # An unrelated model insight should NOT resemble it.
         assert not m.resembles_persona_fact(
             "Local-first memory reduces confabulation under load.")
@@ -69,8 +69,8 @@ def test_live_gate_drops_user_fact_candidate():
     shim.mcm = types.SimpleNamespace(resembles_persona_fact=lambda t: False)
     g = S.ThreadSession._live_deliberation_candidate
     # user-fact echo (long enough to pass length gate) -> dropped by pattern
-    echoed = ("Understood, I will remember that your name is Stew and that you "
-              "live in Mebane going forward in our conversations together.")
+    echoed = ("Understood, I will remember that your name is Sam and that you "
+              "live in Riverton going forward in our conversations together.")
     assert g(shim, echoed) is None, "user-fact echo must not be deliberated"
     # a genuine substantive model claim -> passes the gate
     claim = ("Local-first memory appears to reduce confabulation because the "

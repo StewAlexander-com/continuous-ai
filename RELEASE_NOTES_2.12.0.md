@@ -19,7 +19,7 @@ Most local LLM setups are amnesiacs that also confidently make things up. Aida i
 ## Everything she does
 
 - **Persistent memory across sessions** — a Mutable Context Map in LanceDB, restored into the prompt at start and updated with a structured delta at end.
-- **Teach and correct in plain language** — "your name is Aida" or "that's wrong, the location is Mebane" promotes or deterministically corrects a fact; the model never guesses what to delete.
+- **Teach and correct in plain language** — "your name is Aida" or "that's wrong, the location is [town]" promotes or deterministically corrects a fact; the model never guesses what to delete.
 - **Self-critique** — a second model pass scores every reply for coherence, contradiction, and drift before it is logged.
 - **Graded caution** — when her own coherence slips, a downward-only controller raises restraint on the *next* reply, with no gauge writes and no reply-path model call.
 - **Earned beliefs + collaborative wall** — insights survive a thesis/antithesis/synthesis deliberation before persisting; on genuinely hard turns she asks you to co-author, gated to stay rare.
