@@ -25,13 +25,29 @@ HOME = re.compile(r"(?<![:\w])/(?:Users|home)/([A-Za-z][\w.-]*)"
 BINARY = {".png", ".jpg", ".jpeg", ".webp", ".ico", ".icns", ".gif", ".onnx", ".bin", ".pdf", ".zip"}
 
 
+def _disposable_root():
+    """scripts/run_regressions.py copies the project to <temp>/src, points the
+    temp folder at <temp>/home and rewrites a few fixtures to paths under <temp>.
+    On Windows <temp> sits inside the runner's home, so only in such a copy is
+    that one folder not a finding. A normal checkout returns nothing."""
+    temp = Path(tempfile.gettempdir())
+    if ROOT.name == "src" and temp.resolve().parent == ROOT.parent:
+        # Windows may spell the same folder in long and short (8.3) form.
+        return {ROOT.parent.as_posix(), temp.parent.as_posix()}
+    return set()
+
+
 def shipped_text():
     """Every text file a release would carry, wherever it sits in the project."""
+    own = _disposable_root()
     for path in sorted(ROOT.rglob("*")):
         parts = path.relative_to(ROOT).parts
         if (path.is_file() and not SKIP & set(parts) and path.suffix.lower() not in BINARY
                 and not path.name.startswith("config.local")):
-            yield path, path.read_text(encoding="utf-8", errors="ignore")
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for folder in own:
+                text = text.replace(folder, "<disposable>")
+            yield path, text
 
 
 class NoPersonalData(unittest.TestCase):
