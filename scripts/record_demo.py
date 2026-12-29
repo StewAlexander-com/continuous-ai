@@ -188,7 +188,7 @@ def main() -> int:
     _say(ui.dim("[fresh session — no prior context]"))
 
     _beat(1, "You teach her. It saves live.")
-    _turn(s1, "Remember that I live in Mebane, North Carolina.")
+    _turn(s1, "Remember that I live in Riverton, North Carolina.")
 
     # The correction must change the VALUE, not the formatting. An earlier take
     # corrected "North Carolina" to "NC", which stored a stilted fact and made

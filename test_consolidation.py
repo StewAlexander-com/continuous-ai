@@ -1,7 +1,7 @@
 """
 test_consolidation.py — L3 write-back (deltas -> cognitive_style + priors).
 
-Covers the gates Stewart cares about:
+Covers the gates that matter most:
   - NON-REGRESSIVE (absolute): EMA never deletes history; one bad delta can't
     wipe accumulated frameworks/weights.
   - HONESTY-GATED: quarantined + low-coherence deltas cannot reshape cognition.

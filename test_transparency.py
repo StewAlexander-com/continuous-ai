@@ -80,7 +80,7 @@ def test_summary_separates_user_facts_from_earned_beliefs():
     storage._DB_PATH = Path(tmp) / "db"; storage._db = None
     try:
         m = M.MCM(); m.restore_context(fresh=True)
-        m.promote_persona_fact("my name is Stew", "identity", "t1")
+        m.promote_persona_fact("my name is Sam", "identity", "t1")
         m.promote_belief("Preserving dissent improves coherence.", "Costs latency.", 0.25, True, "t1")
         out = m.summary()
         assert "user-stated, authoritative" in out, "persona must be labeled as user truth"

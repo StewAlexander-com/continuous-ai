@@ -12,5 +12,3 @@ To regenerate the historical charts in an environment with Matplotlib installed:
 ```bash
 python docs/readme-assets/generate-evidence.py
 ```
-
-The existing `docs/assets/demo.gif` is reused without alteration. It shows the older memory-only recording, not all steps in today's recorder. [Recording limits](../readme-evidence.md#memory-correction-and-quality).

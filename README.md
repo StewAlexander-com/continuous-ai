@@ -40,16 +40,7 @@ The two most recent chat exchanges are timed in memory. At session end Aida save
 
 For articles, Aida looks for labeled publication and update dates near the beginning of the text, including pasted articles, and selected HTML metadata. These are source claims. Ambiguous numeric dates, missing labels and conflicting dates can leave the timing uncertain. Uploading an article does not make it current.
 
-### See a real session<a name="mutualism--the-third-option"></a>
-
-<details>
-<summary><strong>Watch Aida remember something between sessions</strong></summary>
-
-[![Recorded terminal session: a user asks Aida to remember a location, closes the session, and asks about it again after context is restored.](docs/assets/demo.gif)](docs/assets/demo.gif)
-
-This recording shows Aida saving a fact and recalling it after a restart, using `llama3.2` and a temporary database. Open it at full size to read the terminal text. The recording predates some current features. The [demo script](scripts/record_demo.py) now includes additional steps, including a correction, that are not shown here.
-
-</details>
+### Mutualism<a name="mutualism--the-third-option"></a>
 
 **Aida is built around mutualism:** you contribute context and judgment, and Aida contributes suggestions you can question and correct. It can also ask for your help when a conversation gets difficult. The aim is for both contributions to improve the work. That benefit has not yet been measured, and the design makes no claim about AI consciousness.
 

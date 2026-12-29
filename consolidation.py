@@ -40,7 +40,7 @@ from schemas import (
     ThreadDelta,
 )
 
-# --- Tunables (Balanced profile, per Stewart 2026-06-19) --------------------
+# --- Tunables (Balanced profile, 2026-06-19) --------------------
 DEFAULT_ALPHA = 0.30          # EMA weight on each new (gated) delta's signal.
 FRAMEWORK_MIN_COUNT = 2       # a framework must appear >= this many times ...
 FRAMEWORK_TOP_K = 6           # ... and rank in the top-K by count to be "dominant".
@@ -206,7 +206,7 @@ def recompute_uncertainty_expression(
     """hedged -> explicit only when aggregate self-confidence is high enough.
 
     Never returns 'suppressed' (that conflicts with emergent logging by design).
-    Stewart repeatedly asked for calibrated, EXPLICIT uncertainty when warranted.
+    The maintainer repeatedly asked for calibrated, EXPLICIT uncertainty when warranted.
     """
     return "explicit" if self_model_confidence >= EXPLICIT_CONFIDENCE_THRESHOLD else "hedged"
 

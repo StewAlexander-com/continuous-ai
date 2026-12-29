@@ -41,7 +41,7 @@ def _seed_persona() -> PersonaMemory:
         PersonaFact(text="My name is Aida — it stands for 'AI Digital Assistant' and is "
                          "ONLY my name as software. I am NOT a person and NOT the user's "
                          "wife or partner.", kind="identity"),
-        PersonaFact(text="The user is Stew Alexander, based in Mebane, NC. He is an AI/ML "
+        PersonaFact(text="The user is Sam Rivera, based in Riverton, NC. He is an AI/ML "
                          "Infrastructure and Network Security Engineer. He is NOT an "
                          "astrobiologist.", kind="identity"),
     ])

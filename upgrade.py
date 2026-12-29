@@ -99,6 +99,20 @@ def _routing(base, local, target):
     return {k: v for k, v in old.items() if new.get(k) != v}
 
 
+def _search_folders(settings):
+    """Keep only allowed search folders that exist on this computer.
+
+    Releases before v2.18.1 shipped search turned on with example folders from
+    another machine. They must not follow anyone into a new installation."""
+    paths = settings.get("rga_search_allowed_paths")
+    if not isinstance(paths, list):
+        return
+    settings["rga_search_allowed_paths"] = kept = [
+        p for p in paths if isinstance(p, str) and Path(p).expanduser().is_dir()]
+    if paths and not kept:
+        settings["rga_search_enabled"] = False
+
+
 def _inventory(root, folders, *, skip_locks=False):
     files, directories = {}, []
 
@@ -140,6 +154,7 @@ def plan(source, target, *, check_space=True):
         base = _config(source / "config.yaml")
         local = _config(source / LOCAL) if os.path.lexists(source / LOCAL) else {}
         settings = localconfig.merge({k: base[k] for k in SETTINGS if k in base}, local)
+        _search_folders(settings)
         if "model_name" not in settings:
             raise ValueError("The old configuration has no chat model.")
         settings.setdefault("base_model", settings["model_name"])

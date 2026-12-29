@@ -21,7 +21,7 @@ Surviving syntheses are promoted into an injected, accumulating **earned-belief 
 Beliefs self-curate via a **deterministic signal score** (grows with re-earning and information content; decays with age and lost conflicts). Contradictions are detected (negation-aware, so a conflict is never mistaken for agreement) and **resolved by the same deliberation**. Low-signal and cap-evicted beliefs are **quarantined, not deleted** — retained, auditable, and **revived if re-earned**. *Nothing the model would still hold is ever silently destroyed.*
 
 ### 🎯 Doubt-scope guard — doubt must be *real*
-Deliberation may challenge the model's **own reasoning**, but never a fact you stated about yourself (name, location, job, preferences, behavior directives). User-anchored truth bypasses the doubt machine entirely. Enforced deterministically on both the live and end-of-session paths — no more "uncertain whether the user lives in Mebane."
+Deliberation may challenge the model's **own reasoning**, but never a fact you stated about yourself (name, location, job, preferences, behavior directives). User-anchored truth bypasses the doubt machine entirely. Enforced deterministically on both the live and end-of-session paths — no more "uncertain whether the user lives in [town]."
 
 ### ⚡ Responsiveness — it's a conversation first
 - **Replies stream token-by-token** (time-to-first-token, not time-to-full-response).
