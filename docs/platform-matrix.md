@@ -1,6 +1,6 @@
 # Gate 1: platform baseline
 
-Unaccepted. Compare observations on v2.15.13 (a28388dbaa52aa52b353c3c37d81dfa9ec0b688a)
+Unaccepted. Compare observations on v2.18.1 (fb84a51b166e1d2b61f7c651130dd1290fb86714)
 with offline measurements at the clean tooling commit. Neither Python imports nor
 file-menu tests demonstrate a native Windows launcher or live inference.
 
@@ -64,7 +64,7 @@ is an array of nine records, aliases T01 through T09, shaped like this example
 (not an observation):
 
     {
-      "sha": "a28388dbaa52aa52b353c3c37d81dfa9ec0b688a", "release": "v2.15.13",
+      "sha": "fb84a51b166e1d2b61f7c651130dd1290fb86714", "release": "v2.18.1",
       "os": "macOS", "arch": "", "shell": "", "backend": "", "model": "",
       "tester": "T01", "new_tester": true, "unassisted": true,
       "reviewer": "", "signed_off": false,

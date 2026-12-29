@@ -123,8 +123,8 @@ def human(rows):
     match("aliases", [f"T0{i}" for i in range(1, 10)], sorted(r["tester"] for r in rows))
     for row in rows:
         fields(row, "arch shell backend model reviewer")
-        match("release", "v2.15.13", row["release"])
-        match("release sha", "a28388dbaa52aa52b353c3c37d81dfa9ec0b688a", row["sha"])
+        match("release", "v2.18.1", row["release"])
+        match("release sha", "fb84a51b166e1d2b61f7c651130dd1290fb86714", row["sha"])
         for flag in ("new_tester", "unassisted", "signed_off"):
             if row[flag] is not True:
                 raise KeyError(flag)
