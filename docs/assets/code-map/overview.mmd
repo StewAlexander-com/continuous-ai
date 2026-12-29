@@ -1,0 +1,20 @@
+flowchart TB
+    browser["Browser<br/>local_ui.py"]
+    terminal["Terminal<br/>seedling.py"]
+    session["One conversation<br/>session.py"]
+    memory["Memory<br/>in use<br/>mcm.py"]
+    chat(["Chat<br/>model<br/>llm.py"])
+    critic(["Critic<br/>model<br/>critic.py"])
+    db[("Memory<br/>on disk<br/>storage.py")]
+    logs[("logs/<br/>transcripts,<br/>events")]
+
+    browser --> session
+    terminal --> session
+    session <--> chat
+    session --> critic
+    session <--> memory
+    memory <--> db
+    session --> logs
+
+    classDef model fill:#fdebd3,stroke:#b8650f,color:#101b25
+    class chat,critic model
