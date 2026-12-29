@@ -255,3 +255,13 @@ html[data-phone] .bubble{overflow-wrap:anywhere}
   #composer{padding:5px}
 }
 html[data-phone] .bubble{max-width:82%}
+
+/* Her question when she is stuck: an incoming bubble with its own answer row. */
+.ask{max-width:min(78%,70ch)}
+.ask p{margin:0}
+.ask .label{margin-bottom:6px}
+.askControls{margin-top:10px}
+.ask textarea{display:block;margin:0 0 8px;padding:9px 11px;border:1px solid #67818f;border-radius:9px;resize:vertical}
+.askRow{display:flex;flex-wrap:wrap;gap:8px}
+.askRow button{padding:7px 13px;font-size:13px}
+.askNote{margin-top:8px!important;font-size:12px;color:var(--muted)}

@@ -132,7 +132,7 @@ What you state and what she concludes are stored separately, and weighing her ow
 | `corrigibility.py` | Records what would change her mind |
 | `reflection.py` | Reviews old beliefs on request |
 | `consolidation.py` | Lets past sessions shape her style |
-| `wall.py`, `wallgate.py`, `collaborate.py` | Notice when she is stuck, limit how often she asks, and use your answer. Terminal only |
+| `wall.py`, `wallgate.py`, `collaborate.py` | Notice when she is stuck, limit how often she asks, and use your answer. The terminal asks before your next prompt. The browser weighs in the background and shows the question in the thread. Not on the iPhone yet |
 
 </details>
 

@@ -72,6 +72,10 @@ def classify_response(text: str) -> str:
     return "counter"
 
 
+PROBE = ("  (You agree — is there a specific reason that tips it, "
+         "or shall I take the yes as-is?)")
+
+
 def should_probe(response_kind: str, contested: bool) -> bool:
     """Probe a bare 'agree' ONLY when the belief is still contested and the yes
     is the deciding weight. Otherwise accept agreement as-is (never needy)."""
@@ -125,3 +129,27 @@ def wall_event(assessment: wall.WallAssessment, lean: str, response_kind: str,
         "synthesis_changed": bool(synthesis_changed),
         "promoted": bool(promoted),
     }
+
+
+# ---------------------------------------------------------------------------
+# 6) Tell the user what their answer did (so the exchange does not end silently).
+# ---------------------------------------------------------------------------
+def outcome_text(event: dict, final_text: str) -> str:
+    """Plain words for what happened to the user's answer. Says only what the
+    event records: nothing was kept unless `promoted` is true."""
+    kind = event.get("user_response")
+    if kind == "ignore":
+        return ""
+    kept = bool(event.get("promoted"))
+    if kind == "agree":
+        return ("Thank you. I've kept that as a view we reached together."
+                if kept else
+                "Thank you. I noted that you agree, but I haven't kept it as a lasting view.")
+    if event.get("synthesis_changed"):
+        return ("Thank you. Taking that into account, I now think: "
+                + final_text.strip()
+                + ("" if kept else "\n(I haven't kept this as a lasting view.)"))
+    return ("Thank you. I weighed that and still lean the same way. "
+            + ("I've kept your objection alongside the view."
+               if kept else
+               "Your objection is recorded in my log, though I haven't kept the view."))
