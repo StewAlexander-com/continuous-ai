@@ -93,7 +93,7 @@ If the chat server crashes, the Dock app and the standard Mac and Linux web laun
 ## Upgrade wizard
 
 1. **Stop Aida.** End your session, then press Ctrl+C in the launcher window or choose **Quit Aida** in the Mac Dock. Keep your old folder as a backup.
-2. **[Download Aida with the wizard](https://github.com/StewAlexander-com/continuous-ai/archive/refs/heads/main.zip)** and extract the ZIP into a **new, separate folder**. Skip normal setup.
+2. **[Open the latest release](https://github.com/StewAlexander-com/continuous-ai/releases/latest)**, download **Source code (zip)** under Assets, and extract it into a **new, separate folder**. The wizard is included. Skip normal setup.
 3. **Start the wizard** from the new folder. Double-click **Upgrade Aida.command** on macOS or **Upgrade Aida.cmd** on Windows. On Linux, run `bash setup.sh --upgrade`.
 4. **Choose your old folder** by number or paste its path. Check the profiles and models, then type `y` and press Enter to copy.
 5. **Check Memory** when Aida opens. On Linux, run `bash run.sh` first. From now on, use the regular launcher in the new folder.
