@@ -3,6 +3,7 @@
 
 Run: ./.venv/bin/python test_no_personal_data.py
 """
+import os
 import re
 import tempfile
 import unittest
@@ -16,9 +17,21 @@ import upgrade
 ROOT = Path(__file__).resolve().parent
 SKIP = {".git", ".venv", ".worktrees", "node_modules", "__pycache__", "logs", ".seedling_db",
         ".aida-profiles", "snapshots", "plans", "plugins", "adapters", "training_data"}
-PLACEHOLDER = {"you", "someone", "demo", "me", "name", "example", "user", "..."}
-# Not a Windows path such as C:/Users/name, which temporary folders contain.
-HOME = re.compile(r"(?<![:\w])/Users/([A-Za-z][\w.-]*)")
+PLACEHOLDER = {"you", "someone", "demo", "me", "name", "example", "user", "sam", "..."}
+# A home folder on macOS, Linux or Windows. The first form skips C:/Users/name,
+# which temporary folders contain; the last one covers it deliberately.
+HOME = re.compile(r"(?<![:\w])/(?:Users|home)/([A-Za-z][\w.-]*)"
+                  r"|[A-Za-z]:[\\/]+Users[\\/]+([A-Za-z][\w.-]*)")
+BINARY = {".png", ".jpg", ".jpeg", ".webp", ".ico", ".icns", ".gif", ".onnx", ".bin", ".pdf", ".zip"}
+
+
+def shipped_text():
+    """Every text file a release would carry, wherever it sits in the project."""
+    for path in sorted(ROOT.rglob("*")):
+        parts = path.relative_to(ROOT).parts
+        if (path.is_file() and not SKIP & set(parts) and path.suffix.lower() not in BINARY
+                and not path.name.startswith("config.local")):
+            yield path, path.read_text(encoding="utf-8", errors="ignore")
 
 
 class NoPersonalData(unittest.TestCase):
@@ -32,14 +45,31 @@ class NoPersonalData(unittest.TestCase):
         self.assertIn("You are Aida, the user's AI presence", guards.GUARD_TEXT)
 
     def test_no_real_home_folder_in_shipped_text(self):
-        for pattern in ("*.py", "*.md", "*.yaml", "*.sh", "*.command", "docs/**/*.md",
-                        "docs/**/*.html", "scripts/**/*", "local_ui/*", "prompts/*"):
-            for path in ROOT.glob(pattern):
-                if (not path.is_file() or path.name.startswith("config.local")
-                        or SKIP & set(path.relative_to(ROOT).parts)):
-                    continue
-                for name in HOME.findall(path.read_text(encoding="utf-8", errors="ignore")):
-                    self.assertIn(name.lower(), PLACEHOLDER, path.name)
+        for path, text in shipped_text():
+            for match in HOME.finditer(text):
+                name = match.group(1) or match.group(2)
+                self.assertIn(name.lower(), PLACEHOLDER, path.name)
+
+    def test_home_pattern_covers_macos_linux_and_windows(self):
+        # Built from a template so this file holds no home folder of its own.
+        for template in ("/Users/{}/x", "/home/{}/x", "C:\\Users\\{}\\x", "C:/Users/{}/x",
+                         "C:\\\\Users\\\\{}"):
+            sample = template.format("realname")
+            found = [m.group(1) or m.group(2) for m in HOME.finditer(sample)]
+            self.assertEqual(found, ["realname"], sample)
+
+    def test_no_private_term_in_shipped_text(self):
+        """AIDA_PRIVATE_TERMS holds one term per line and stays out of the project
+        (a CI secret, or your own shell). A failure names the file and the term's
+        position in the list, never the term."""
+        terms = [t.strip() for t in re.split(r"[\r\n]+", os.environ.get("AIDA_PRIVATE_TERMS", ""))
+                 if len(t.strip()) >= 3]
+        if not terms:
+            self.skipTest("AIDA_PRIVATE_TERMS is not set")
+        for path, text in shipped_text():
+            for index, term in enumerate(terms, 1):
+                if re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, re.I):
+                    self.fail(f"private term #{index} appears in {path.relative_to(ROOT)}")
 
     def test_upgrade_drops_search_folders_from_another_computer(self):
         with tempfile.TemporaryDirectory() as mine:
