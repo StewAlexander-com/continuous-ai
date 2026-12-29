@@ -8,6 +8,8 @@ Thanks for your interest. This is an experimental research runtime, so contribut
 - **No stealth writes.** Any new state write should be logged, consistent with the runtime's auditability constraint.
 - **Don't break schemas casually.** Changes to `schemas.py` affect stored state in LanceDB. Call them out explicitly in your PR.
 
+New to the code? Start with the [code map](docs/code-map.md). If you add, rename or remove a file, update it: `test_code_map.py` checks.
+
 ## Development setup
 
 ```bash
