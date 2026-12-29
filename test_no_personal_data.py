@@ -17,7 +17,8 @@ ROOT = Path(__file__).resolve().parent
 SKIP = {".git", ".venv", ".worktrees", "node_modules", "__pycache__", "logs", ".seedling_db",
         ".aida-profiles", "snapshots", "plans", "plugins", "adapters", "training_data"}
 PLACEHOLDER = {"you", "someone", "demo", "me", "name", "example", "user", "..."}
-HOME = re.compile(r"/Users/([A-Za-z][\w.-]*)")
+# Not a Windows path such as C:/Users/name, which temporary folders contain.
+HOME = re.compile(r"(?<![:\w])/Users/([A-Za-z][\w.-]*)")
 
 
 class NoPersonalData(unittest.TestCase):

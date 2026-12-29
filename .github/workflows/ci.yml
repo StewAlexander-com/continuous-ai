@@ -123,6 +123,10 @@ jobs:
           sudo apt-get install -y -qq ripgrep
           rg --version
 
+      - name: Install ripgrep on macOS and Windows
+        if: runner.os != 'Linux'
+        run: ${{ runner.os == 'macOS' && 'brew install ripgrep' || 'choco install ripgrep -y --no-progress' }}
+
       - name: Byte-compile all modules
         if: runner.os == 'Linux'
         run: python -m compileall -q *.py
