@@ -127,6 +127,12 @@ jobs:
         if: runner.os == 'Linux'
         run: python -m compileall -q *.py
 
+      - name: Code map matches the files, and no personal data ships
+        if: runner.os == 'Linux'
+        run: |
+          python test_code_map.py
+          python test_no_personal_data.py
+
       - name: Schemas smoke test (instantiate + serialize)
         if: runner.os == 'Linux'
         run: python schemas.py

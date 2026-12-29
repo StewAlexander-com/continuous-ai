@@ -32,6 +32,8 @@ You should not have to explain the same preferences every time you start a conve
 
 Aida saves information for later conversations without retraining the model. Model training is available as a separate advanced feature.
 
+**Curious how she works inside?** The [code map](docs/code-map.md) shows how a message travels through her and what each file does.
+
 ### How Aida uses time
 
 Ask “How long since my last message?” or “When did you save those two memories?” Aida uses the computer’s local clock for dates and compares elapsed time across time zones and daylight saving changes. She can use “yesterday” in conversation and a calendar date for a source or deadline. Ask for either format or both.
@@ -242,6 +244,7 @@ An earlier nine-case test reported **20% invented-answer failures without guard 
 | --- | --- |
 | Set up a smaller model or find a command | [Practical guide](docs/readme-guide.md) |
 | Understand what is saved and how it changes | [Memory design](docs/design/memory-layering.md) · [Correction design](docs/corrigibility.md) |
+| See how a message travels and what each file does | [Code map](docs/code-map.md) |
 | Inspect tests and their limits | [Evidence guide](docs/readme-evidence.md) |
 | Follow development | [Releases](https://github.com/StewAlexander-com/continuous-ai/releases) |
 | Report an issue or contribute | [Contributing](CONTRIBUTING.md) · [Issues](https://github.com/StewAlexander-com/continuous-ai/issues) |
