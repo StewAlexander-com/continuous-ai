@@ -153,7 +153,7 @@ def main() -> int:
         # --- 4) live persona directive ----------------------------------
         section("3. Live memory: directive promotion")
         before = len(mcm.persona_facts())
-        sess.chat("Remember that my name is Stew and I live in Mebane.")
+        sess.chat("Remember that my name is Sam and I live in Riverton.")
         sess._join_critic(timeout=critic_join_s)
         after = len(mcm.persona_facts())
         facts_text = " | ".join(f.text for f in mcm.persona_facts())
@@ -245,7 +245,7 @@ def main() -> int:
         section("7. Cross-thread persistence (the whole point)")
         mcm2 = MCM(adapter_version=cfg.get("adapter_version", 0), base_model=base_model)
         injection2 = mcm2.restore_context(fresh=False)
-        has_persona = "Stew" in injection2 or "Mebane" in injection2
+        has_persona = "Sam" in injection2 or "Riverton" in injection2
         has_beliefs = "EARNED" in injection2 and (
             len(mcm2._state.beliefs.beliefs) >= 1 if mcm2._state else False)
         check("persona fact persisted and re-injected on reload", has_persona)

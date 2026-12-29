@@ -42,7 +42,7 @@ def test_real_exchange_has_substantive_turns():
     s = _shim_session([
         {"role": "system", "content": "..."},
         {"role": "user", "content": "hello"},
-        {"role": "assistant", "content": "Hi Stew."},
+        {"role": "assistant", "content": "Hi Sam."},
     ])
     assert s._has_substantive_turns() is True
     print("[PASS] a session with a real model reply -> substantive")

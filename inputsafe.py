@@ -15,7 +15,7 @@ printable, escape-free string — WITHOUT mangling legitimate code/CSV/Python
 Design rules:
   - STRIP, don't silently "fix" meaning. The only lossy step is the size cap,
     and that is LOUD (the caller is told exactly how much was dropped).
-  - Preserve \\n and \\t and every printable char (Stew pastes code all day).
+  - Preserve \\n and \\t and every printable char (users paste code all day).
   - Never raise on weird bytes — decode with errors="replace".
 """
 from __future__ import annotations

@@ -39,12 +39,11 @@ def disposable():
             dst = tree / name
             dst.parent.mkdir(exist_ok=True, parents=True)
             shutil.copyfile(ROOT / name, dst)
-        # These legacy fixtures hard-code the author's profile and shared ledgers.
+        # These legacy fixtures hard-code shared ledgers.
         for name in ("test_rga_search.py", "test_filereader.py",
                      "test_deliberation.py", "test_live_deliberation.py"):
             path = tree / name
             code = path.read_text(encoding="utf-8")
-            code = code.replace("/Users/stewartalexander/", home.as_posix() + "/")
             code = code.replace("/tmp/_", base.as_posix() + "/_")
             path.write_text(code, encoding="utf-8")
         env = {k: v for k, v in os.environ.items() if k.upper() in {
