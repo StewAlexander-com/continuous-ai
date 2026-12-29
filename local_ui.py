@@ -135,6 +135,8 @@ class App:
         text = "" if body.get("skip") else sanitize_input(str(body.get("text", "")))[0].strip()
         if not body.get("skip") and not text and not body.get("as_is"):
             raise ValueError("Write your view, or choose Skip.")
+        if len(text) > 4000:
+            raise ValueError("Keep your view under 4,000 characters.")
         if body.get("skip"):
             self.session.wall_dismiss()
             out = {}
