@@ -23,8 +23,9 @@ guard-enforced, so the GIF reproduces:
   2. CORRECT    Your correction prunes by *your* words. She keeps your phrasing;
                 the model is never asked which fact to delete.
   3. WON'T      Asked about a link she cannot open, she declines to invent it
-     PRETEND    and asks you to paste it. This is the behaviour the ablation
-                measures (~20% -> 0% confabulation, guards on).
+     PRETEND    and asks you to paste it. This is the behaviour the earlier nine-case
+                battery scored (20% -> 0% on that small test; harder link
+                probes still found failures, see docs/readme-evidence.md).
   4. RESTORE    A fresh session picks all of it up — corrected, not original.
 
 DELIBERATELY NOT IN THE GIF: the collaborative wall ("I'm not sure. Help me

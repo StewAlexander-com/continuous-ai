@@ -20,12 +20,12 @@
 # change it here. To try a model for ONE run without editing this file:
 #     bash run.sh --model qwen2.5:7b      (auto-pulls on Ollama; overrides chat + critic)
 # Good local picks for an M1 Max (all on Ollama, all fit comfortably):
-#     llama3.2        ~3B  (current; fast)
+#     llama3.2        ~3B  (lightweight; setup option 1)
 #     llama3.1:8b     ~8B  (stronger reasoning; follows guards better)
 #     qwen2.5:7b      ~7B  (excellent instruction-following; low confabulation)
 #     gemma2:9b       ~9B  (capable; matches python-tutor's Gemma)
-#     qwen2.5:14b     ~14B (DEFAULT; strong reasoning that fits 32GB, much faster)
-#     qwen3:30b-a3b   ~30B (MoE; strongest reasoning on M1 Max, but slower)
+#     qwen2.5:14b     ~14B (strong reasoning that fits 32GB, much faster)
+#     qwen3:30b-a3b   ~30B (SHIPPED DEFAULT; MoE; strongest reasoning on M1 Max, but slower)
 # Prefer a different model per-run without editing this file: `:model <name>` in
 # a session, or `bash run.sh --model <name>` (both override chat + critic).
 #

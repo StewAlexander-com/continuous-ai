@@ -24,9 +24,10 @@ the friction of a restart buys nothing.
 
 Everything else stays YAML-only ON PURPOSE. `caution_controller_enabled`,
 `deliberation_enabled`, `chain_of_verification_enabled` and friends are integrity
-guards: they are the reason confabulation measures ~0% instead of ~20%. A chat
-command that could switch them off would let a single sentence disable the
-project's central claim, and worse, would let the model reach them by suggestion.
+guards: on the earlier nine-case battery they took invented answers from ~20%
+to 0%. That is a small test, and harder probes still found failures (see
+docs/readme-evidence.md). A chat command that could switch them off would let a
+single sentence disable the project's honesty checks, and worse, would let the model reach them by suggestion.
 Widening a capability gate is a permission grant. Narrowing an honesty guard is a
 regression, and it should cost you a file edit and a restart.
 

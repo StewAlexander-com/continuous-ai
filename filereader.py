@@ -3,7 +3,7 @@
 This is the runtime half of the `:read` command. The model never reaches files
 on its own; the user explicitly names a file, and THIS code (not the model) reads
 it and formats real bytes for the prompt. That distinction is what keeps the
-no-confabulation guarantee intact: reasoning over text the user genuinely brought
+capability boundary honest: reasoning over text the user genuinely brought
 in is not 'pretending to retrieve' — it is a better paste.
 
 Honesty rules baked in:
