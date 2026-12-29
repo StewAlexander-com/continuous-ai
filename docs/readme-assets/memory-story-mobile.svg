@@ -1,20 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="534" viewBox="0 0 480 534" role="img" aria-labelledby="title desc">
-<title id="title">Tell. Review. Return.</title><desc id="desc">Illustrated memory workflow: save useful user context, inspect or correct it, then return in a later session. Memory does not guarantee accurate replies.</desc>
-<rect x="0" y="0" width="480" height="534" rx="16" fill="#090f26" stroke="#090f26"/>
-<text x="28" y="39" fill="#ffb055" font-family="Arial, Helvetica, sans-serif" font-size="16" letter-spacing="1.2">A THREAD YOU CAN PICK UP AGAIN</text>
-<text x="28" y="101" fill="#ffb055" font-family="Arial, Helvetica, sans-serif" font-size="18" >01</text>
-<text x="80" y="103" fill="#f6efea" font-family="Georgia, Times New Roman, serif" font-size="35" >Tell</text>
-<text x="80" y="141" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="20" >Save a useful preference</text>
-<text x="80" y="168" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="20" >or a fact you provide.</text>
-<path d="M39 123L39 192" fill="none" stroke="#b9dcd6" stroke-width="2"/><path d="M33 185l6 7 6-7" fill="none" stroke="#b9dcd6" stroke-width="2"/>
-<text x="28" y="241" fill="#ffb055" font-family="Arial, Helvetica, sans-serif" font-size="18" >02</text>
-<text x="80" y="243" fill="#f6efea" font-family="Georgia, Times New Roman, serif" font-size="35" >Review</text>
-<text x="80" y="281" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="20" >Inspect what was saved.</text>
-<text x="80" y="308" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="20" >Correct it when needed.</text>
-<path d="M39 263L39 332" fill="none" stroke="#b9dcd6" stroke-width="2"/><path d="M33 325l6 7 6-7" fill="none" stroke="#b9dcd6" stroke-width="2"/>
-<text x="28" y="381" fill="#ffb055" font-family="Arial, Helvetica, sans-serif" font-size="18" >03</text>
-<text x="80" y="383" fill="#f6efea" font-family="Georgia, Times New Roman, serif" font-size="35" >Return</text>
-<text x="80" y="421" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="20" >Open a later session</text>
-<text x="80" y="448" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="20" >with that context available.</text>
-<text x="28" y="512" fill="#c7b9bd" font-family="Arial, Helvetica, sans-serif" font-size="16" >Illustration of the workflow, not a transcript.</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="518" viewBox="0 0 420 518" role="img" aria-labelledby="title desc">
+<title id="title">A memory you can question</title>
+<desc id="desc">Remember a preference, inspect its source, correct mistakes and reconsider conclusions when evidence changes.</desc>
+<rect width="420" height="518" fill="#10152c" rx="16"/>
+<text x="25" y="39" font-family="Arial, Helvetica, sans-serif" font-size="17" fill="#ffda98">WORKING WITH AIDA</text>
+<path d="M38 86 V416" stroke="#7985a8" stroke-width="1.5"/>
+<circle cx="38" cy="86" r="8" fill="#ffda98" stroke="#10152c" stroke-width="5"/>
+<text x="76" y="96" font-family="Georgia, Times New Roman, serif" font-size="30" fill="#fff9f1">Remember</text>
+<text x="76" y="128" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">Save a preference</text>
+<text x="76" y="154" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">for future chats.</text>
+<circle cx="38" cy="196" r="8" fill="#ffda98" stroke="#10152c" stroke-width="5"/>
+<text x="76" y="206" font-family="Georgia, Times New Roman, serif" font-size="30" fill="#fff9f1">Inspect</text>
+<text x="76" y="238" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">See what Aida saved</text>
+<text x="76" y="264" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">and where it came from.</text>
+<circle cx="38" cy="306" r="8" fill="#ffda98" stroke="#10152c" stroke-width="5"/>
+<text x="76" y="316" font-family="Georgia, Times New Roman, serif" font-size="30" fill="#fff9f1">Correct</text>
+<text x="76" y="348" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">Fix a detail or change</text>
+<text x="76" y="374" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">a preference.</text>
+<circle cx="38" cy="416" r="8" fill="#ffda98" stroke="#10152c" stroke-width="5"/>
+<text x="76" y="426" font-family="Georgia, Times New Roman, serif" font-size="30" fill="#fff9f1">Reconsider</text>
+<text x="76" y="458" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">Ask what evidence</text>
+<text x="76" y="484" font-family="Arial, Helvetica, sans-serif" font-size="21" fill="#cad5ea">could change her mind.</text>
 </svg>

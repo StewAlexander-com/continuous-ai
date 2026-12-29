@@ -1,6 +1,6 @@
 <picture>
-  <source media="(max-width: 600px)" srcset="docs/readme-assets/hero-mobile.svg">
-  <img src="docs/readme-assets/hero.svg" alt="Aida — A conversation you can build on. Remember useful context. Correct what changes. Keep memory on your computer." width="1000">
+  <source media="(max-width: 600px)" srcset="docs/readme-assets/hero-mobile.jpg">
+  <img src="docs/readme-assets/hero.jpg" alt="Aida. Intelligent enough to remember. Humble enough to reconsider. A local AI assistant with memory you can inspect and correct." width="1000">
 </picture>
 
 # Aida · Continuous-AI
@@ -18,8 +18,27 @@ Tell Aida you prefer short answers with one example. Next time, ask for two. Ope
 ## A conversation that can continue<a name="what-aida-does"></a><a name="architecture"></a>
 
 <picture>
+  <source media="(max-width: 600px)" srcset="docs/readme-assets/chat-mobile.png">
+  <img src="docs/readme-assets/chat.png" alt="Sample Chat view. Aida recalls a preference for short answers with one example. The user asks for two examples instead." width="860">
+</picture>
+
+*Chat and Memory show Aida’s actual interface with sample messages and a sample preference. The replies are scripted for this illustration.*
+
+<details>
+<summary>See the saved preference in Memory</summary>
+
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/readme-assets/memory-mobile.png">
+  <img src="docs/readme-assets/memory.png" alt="Sample Memory view showing the updated preference for two examples with Correct and Forget buttons." width="860">
+</picture>
+
+Open **Memory** to check the entry. Choose **Correct** to edit it or **Forget** to remove it from active memory. Earlier backups may still contain it.
+
+</details>
+
+<picture>
   <source media="(max-width: 600px)" srcset="docs/readme-assets/memory-story-mobile.svg">
-  <img src="docs/readme-assets/memory-story.svg" alt="Tell Aida something worth remembering. Inspect or correct what it saved. Return in a later session with that context available. This is an illustrated workflow, not a recorded conversation." width="1000">
+  <img src="docs/readme-assets/memory-story.svg" alt="Remember a preference, inspect its source, correct mistakes and ask what evidence could change Aida’s mind." width="1000">
 </picture>
 
 | What you want | What Aida provides |
@@ -188,7 +207,7 @@ Try a question, inspect the reasons for inclusion or exclusion, and replay its r
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/readme-assets/local-flow-mobile.svg">
-  <img src="docs/readme-assets/local-flow.svg" alt="Default path: your messages and selected files go to Aida and a local model, with memory stored on your computer. Setup downloads require internet access. An optional Perplexity critic sends the question and answer to that external service if enabled." width="1000">
+  <img src="docs/readme-assets/local-flow.svg" alt="By default, messages, selected files and saved context stay on your computer. Setup downloads need internet access. Optional cloud review sends your question and Aida’s reply to Perplexity." width="1000">
 </picture>
 
 By default, chat, saved memory, and background reply checks stay on your computer after setup. Downloads, updates, and optional voice setup can use the internet. Protect saved conversations and backups as you would other personal files.
@@ -203,7 +222,7 @@ In an earlier test, a small model invented the contents of web pages it could no
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/readme-assets/url-probe-mobile.png">
-  <img src="docs/readme-assets/url-probe.png" alt="Historical prompt-only test on llama3.2: correct refusals were 21 of 24 for a placeholder link, 8 of 24 for a real README link, and 4 of 24 for a real source-code link. These are earlier project results, not current overall accuracy scores." width="900">
+  <img src="docs/readme-assets/url-probe.png" alt="Earlier llama3.2 prompt-only test on one machine. Correct refusals for placeholder, README and source-code links were 21/24, 8/24 and 4/24. A separate software check blocked 24 of 24 tested requests. Neither test measures overall accuracy." width="1000">
 </picture>
 
 Those results led to a check in the code that blocks recognized requests to read a URL before they reach the model. It passes all **24 request combinations** in the automated test. This tests the URL check, not the accuracy of other replies.

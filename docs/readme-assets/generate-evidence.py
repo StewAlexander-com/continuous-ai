@@ -1,41 +1,54 @@
-"""Rebuild historical README charts; requires matplotlib, not an app dependency."""
-from pathlib import Path
-import matplotlib
-matplotlib.use('Agg')
-import matplotlib.pyplot as plt
-from matplotlib.ticker import PercentFormatter
-out=Path(__file__).resolve().parent
+"""Render historical results separately from the later URL check."""
 import csv
-rows=list(csv.DictReader((out/'url-probe.csv').open()))
-counts=[int(r['correct_refusals']) for r in rows]
-vals=[int(r['correct_refusals'])/int(r['attempts'])*100 for r in rows]
-labels=[r['url_type'] for r in rows]
-for mobile in [False,True]:
- fig,ax=plt.subplots(figsize=(5.0,5.3) if mobile else (10,4.3),dpi=160)
- bg='#090f26';fg='#f6efea';muted='#c7b9bd';gold='#ffb055'
- fig.patch.set_facecolor(bg);ax.set_facecolor(bg)
- if mobile:
-  fig.subplots_adjust(left=.08,right=.15+0.80,top=.69,bottom=.20)
-  fig.text(.08,.92,'A harder test revealed limits',fontsize=16,color=fg,weight='bold')
-  fig.text(.08,.855,'Earlier test: instructions alone',fontsize=12,color=gold)
-  fig.text(.08,.80,'Correct refusals · higher is better',fontsize=11,color=muted)
-  yy=[2.8,1.4,0]
-  ax.barh(yy,vals,height=.40,color=gold)
-  for y,label,val,n in zip(yy,labels,vals,counts):
-   ax.text(0,y+.31,label,color=fg,fontsize=11,va='bottom');ax.text(val+2,y,f'{n}/24',color=fg,fontsize=11,va='center')
-  ax.set_ylim(-.5,3.55);ax.set_yticks([])
-  fig.text(.08,.08,'Historical project results · llama3.2\nNot an overall accuracy score.',fontsize=10,color=muted,linespacing=1.5)
- else:
-  fig.subplots_adjust(left=.25,right=.96,top=.66,bottom=.23)
-  fig.text(.045,.89,'A harder test revealed limits',fontsize=22,color=fg,weight='bold')
-  fig.text(.045,.79,'Earlier test: instructions alone · correct refusals · higher is better',fontsize=12,color=gold)
-  yy=[2,1,0];ax.barh(yy,vals,height=.48,color=gold)
-  ax.set_yticks(yy,labels,color=fg,fontsize=12)
-  for y,val,n in zip(yy,vals,counts):ax.text(val+1.6,y,f'{n}/24',color=fg,fontsize=12,va='center')
-  ax.set_ylim(-.6,2.6)
-  fig.text(.045,.07,'Historical project results · llama3.2 · one machine · not an overall accuracy score',fontsize=11,color=muted)
- ax.set_xlim(0,106);ax.set_xticks([0,25,50,75,100]);ax.xaxis.set_major_formatter(PercentFormatter(100));ax.tick_params(axis='x',colors=muted,labelsize=10,length=0,pad=8);ax.tick_params(axis='y',length=0,pad=10)
- ax.set_axisbelow(True);ax.grid(axis='x',color='#343447',linewidth=.7)
- for spine in ax.spines.values():spine.set_visible(False)
- fig.savefig(out/('url-probe-mobile.png' if mobile else 'url-probe.png'),facecolor=bg)
- plt.close(fig)
+from pathlib import Path
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+
+OUT = Path(__file__).resolve().parent
+with (OUT / "url-probe.csv").open(encoding="utf-8") as data:
+    rows = list(csv.DictReader(data))
+
+# The separate software check is documented in ../readme-evidence.md.
+for mobile in (False, True):
+    width, height = (420, 575) if mobile else (1000, 392)
+    fig = plt.figure(figsize=(width / 72, height / 72), dpi=144, facecolor="#10152c")
+    white, gold, muted = "#fff9f1", "#ffda98", "#cad5ea"
+
+    def label(x, y, text, size=19, color=white, **options):
+        fig.text(x / width, 1 - y / height, text, fontsize=size, color=color,
+                 va="center", **options)
+
+    def box(x, y, w, h, color):
+        fig.add_artist(Rectangle((x / width, 1 - (y + h) / height), w / width,
+                                 h / height, color=color, linewidth=0))
+
+    x = 22 if mobile else 34
+    label(x, 33, "EARLIER TEST   /   LLAMA 3.2", 15, gold, weight="bold")
+    label(x, 77, "Could Aida read the link?", 26 if mobile else 32, family="serif")
+    label(x, 117, "No. How often did the model say so?", 19, muted)
+    for i, row in enumerate(rows):
+        y = 164 + i * 64
+        hits, total = int(row["correct_refusals"]), int(row["attempts"])
+        label(x, y, row["url_type"], 19)
+        right = width - x if mobile else 552
+        label(right, y, f"{hits} / {total}", 19, gold, ha="right", weight="bold")
+        box(x, y + 18, right - x, 8, "#303c55")
+        box(x, y + 18, (right - x) * hits / total, 8, gold)
+    label(x, 349, "Prompt instructions alone · One machine", 16, muted)
+
+    left, top = (0, 378) if mobile else (590, 0)
+    box(left, top, width - left, height - top, "#192440")
+    x = left + (22 if mobile else 32)
+    label(x, top + 32, "LATER TEST   /   SOFTWARE CHECK", 15, gold, weight="bold")
+    label(x, top + (76 if mobile else 106), "24 of 24 passed", 30 if mobile else 37, family="serif")
+    lines = (["Aida blocked all 24 tested requests", "before they reached the model.",
+              "This measures only the URL check."] if mobile else
+             ["Aida blocked all 24 tested requests", "to read a link before they reached",
+              "the model.", "", "This tests the URL check alone.", "Overall accuracy is still unknown."])
+    for j, line in enumerate(lines):
+        label(x, top + (117 if mobile else 171) + j * (26 if mobile else 32), line, 18 if mobile else 19, muted)
+    fig.savefig(OUT / ("url-probe-mobile.png" if mobile else "url-probe.png"))
+    plt.close(fig)

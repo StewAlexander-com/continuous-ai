@@ -1,13 +1,13 @@
 # README visual sources
 
-- `hero*.svg`: original editorial artwork. Navy, plum, amber, and ivory come from Aida's existing website palette; serif headings and restrained rules connect it to Stewart Alexander's wider site identity. The connecting lines are illustrative, not a model architecture or a performance graph.
-- `memory-story*.svg`: illustrated tell / review / return workflow. It is not a recorded conversation.
-- `local-flow*.svg`: schematic of the default local configuration and the optional Perplexity critic. It is based on the tracked `config.yaml`, `llm.py`, `critic.py`, and storage code.
-- `url-probe*.png`: Matplotlib charts of previously reported counts from [v2.15.9](../../RELEASE_NOTES_2.15.9.md). They are not product screenshots or new benchmark runs. [Data](url-probe.csv), [generator](generate-evidence.py), and [interpretation](../readme-evidence.md).
+- `hero*.jpg` uses the website’s [ribbon renderer](../assets/ribbon-hero.js) in reduced-motion mode with separate desktop and phone layouts.
+- `chat*.png` and `memory*.png` capture the [local web interface](../../local_ui/) at commit `f11a3a4` in Chromium at 860 and 390 CSS pixels wide. Both use the desktop launcher’s web UI at different widths. The narrower capture illustrates responsive layout. It does not show the paired iPhone client.
+- The screenshot session used scripted API responses for a fictional conversation and a sample preference. No personal records, live model output or model evaluation results appear in the screenshots. To refresh them, use a clean test profile or mock responses, show the change from one example to two and verify the Memory controls are visible.
+- `memory-story*.svg` illustrates how to inspect and correct a preference and question a conclusion.
+- `local-flow*.svg` shows default local operation and the optional Perplexity review path. Check changes against `config.yaml`, `llm.py` and `critic.py`.
+- `url-probe*.png` separates the [historical model results](../../RELEASE_NOTES_2.15.9.md) from the subsequent [automated URL check](../../test_offline_url_gate.py). See the [data](url-probe.csv) and [test scope](../readme-evidence.md). Rebuilding the figures does not rerun either test.
 
-Each illustration and chart has a separate phone composition. SVGs are self-contained, use system fonts, and include titles and descriptions. Essential claims are also present as text and image descriptions in the README.
-
-To regenerate the historical charts in an environment with Matplotlib installed:
+To regenerate the charts with Matplotlib installed, run
 
 ```bash
 python docs/readme-assets/generate-evidence.py
