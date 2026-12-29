@@ -4,29 +4,13 @@
 
 What each file does, and how a message travels through Aida. Read the first two diagrams to understand her. Use the [file list](#every-file) to find something.
 
-**In every diagram:** a rectangle is ordinary code. A diamond is a decision made in code. A rounded shape is a language model writing or judging. A cylinder is stored on disk.
+**In every diagram:** a blue rectangle is ordinary code, and a blue diamond is a decision made in code. An orange rounded shape is a language model writing or judging. A cylinder is stored on disk.
 
 ## The whole of Aida
 
-```mermaid
-flowchart TB
-    browser["Browser<br/>local_ui/ and local_ui.py"]
-    terminal["Terminal<br/>seedling.py"]
-    session["One conversation<br/>session.py"]
-    memory["Memory in use<br/>mcm.py"]
-    chat(["Chat model<br/>through llm.py"])
-    critic(["Critic model<br/>critic.py"])
-    db[("Memory on disk<br/>storage.py")]
-    logs[("logs/<br/>transcripts and events")]
+<img src="assets/code-map/overview.png" width="640" alt="Browser and terminal both lead to one conversation, session.py. It exchanges messages with the chat model, sends replies to the critic model, writes logs, and uses memory held by mcm.py, which is stored on disk by storage.py.">
 
-    browser --> session
-    terminal --> session
-    session <--> chat
-    session --> critic
-    session <--> memory
-    memory <--> db
-    session --> logs
-```
+<sub>[Diagram source](assets/code-map/overview.mmd)</sub>
 
 Both front doors use the same `session.py`, so memory and checks work the same way in each. The terminal shows an ordinary reply as it is written. The browser shows it when it is complete.
 
@@ -34,31 +18,9 @@ Local model calls go through `llm.py`. The one exception is an optional online c
 
 ## How a message travels
 
-```mermaid
-flowchart TB
-    start["Your message<br/>hidden characters removed"]
-    recall{"Asking about<br/>past chats?"}
-    records["Answer from saved records"]
-    route["Pick a model<br/>only if routing is on"]
-    code{"A correction, or a request<br/>she must not guess at?"}
-    fixed["Answer in code"]
-    save["Save anything you<br/>asked her to remember"]
-    build["Build the prompt<br/>memory, guards, clock,<br/>caution, dials,<br/>recent messages"]
-    model(["Chat model writes a draft"])
-    checks["Clean the draft<br/>remove leaked reasoning"]
-    extra(["Extra check<br/>only when caution is high"])
-    reply["Your reply"]
-    after(["Later, in the background<br/>the critic grades it,<br/>new ideas are weighed"])
+<img src="assets/code-map/message.png" width="560" alt="Your message is cleaned. A question about past chats is answered from saved records. Otherwise a model is picked if routing is on. A correction, or a request she must not guess at, is answered in code. Otherwise she saves what you asked her to remember, builds the prompt, and the chat model writes a draft. The draft is cleaned, checked again when caution is high, and becomes your reply. Later the critic grades it, which adjusts caution on later messages.">
 
-    start --> recall
-    recall -- yes --> records
-    recall -- no --> route --> code
-    code -- yes --> fixed
-    code -- no --> save --> build --> model --> checks --> reply
-    checks -. caution high .-> extra -.-> reply
-    reply --> after
-    after -. grade adjusts caution<br/>on later messages .-> build
-```
+<sub>[Diagram source](assets/code-map/message.mmd)</sub>
 
 | Step | Where | Good to know |
 | --- | --- | --- |
@@ -73,59 +35,17 @@ flowchart TB
 
 ## When you attach a document
 
-```mermaid
-flowchart TB
-    file["Your file"]
-    extract["Extract the text<br/>filereader.py"]
-    fits{"Fits in one turn?"}
-    whole["Use the full text"]
-    notes(["Condense each section<br/>into short notes"])
-    source["Check the source<br/>source_quality.py"]
-    pick(["Pick and weigh passages<br/>worth remembering"])
-    draft(["Chat model writes a draft"])
-    quotes{"Every quotation found<br/>in the extracted text?"}
-    ok["Show the reply"]
-    general(["She rewrites it<br/>says what she can't verify,<br/>stays general"])
-    recheck{"Passes the<br/>same check?"}
-    cut["Show the draft without<br/>the unsupported points"]
+<img src="assets/code-map/document.png" width="480" alt="Text is extracted from your file. If it fits in one turn the full text is used, otherwise each section is condensed into notes. The source is checked, passages worth remembering are picked, and the chat model writes a draft. If every quotation is found, the reply is shown. If not, she rewrites it in general terms. If the rewrite passes the same check it is shown, otherwise the draft is shown without the unsupported points.">
 
-    file --> extract --> fits
-    fits -- yes --> whole --> source
-    fits -- no --> notes --> source
-    source --> pick --> draft --> quotes
-    quotes -- yes --> ok
-    quotes -- no --> general --> recheck
-    recheck -- yes --> ok
-    recheck -- no --> cut
-```
+<sub>[Diagram source](assets/code-map/document.mmd)</sub>
 
 Quotations are always checked against the extracted text, never against the notes. On a long document she writes from the notes, so quotations fail more often. If nothing in the draft stands apart from the failed quotations, or the check itself can't run, the whole draft is withheld. Any reply changed by this check isn't graded or learned from.
 
 ## What she keeps, and when
 
-```mermaid
-flowchart LR
-    subgraph during ["While you talk"]
-        facts["What you state<br/>and correct"]
-        docs["Passages from<br/>your documents"]
-    end
-    subgraph ending ["When the session ends"]
-        insight(["Sum up the session"])
-        beliefs(["Weigh her own ideas"])
-        prune["Set weak beliefs aside"]
-        habits["Adjust her style"]
-    end
-    db[("Memory database")]
-    logs[("logs/")]
-    next["Loaded into the<br/>next session"]
+<img src="assets/code-map/memory.png" width="560" alt="While you talk, what you state and correct and passages from your documents go to the memory database. When the session ends, she sums it up, weighs her own ideas, sets weak beliefs aside and adjusts her style. Those are saved to the database, which is loaded into the next session.">
 
-    facts --> db
-    docs --> db
-    insight --> beliefs --> prune --> db
-    insight --> habits --> db
-    ending --> logs
-    db --> next
-```
+<sub>[Diagram source](assets/code-map/memory.mmd)</sub>
 
 What you state and what she concludes are stored separately, and weighing her own ideas never edits your facts. A belief that is set aside is archived, not deleted. Closing a tab doesn't end a session. **End session** does.
 

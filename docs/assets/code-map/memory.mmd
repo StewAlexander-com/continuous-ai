@@ -1,0 +1,16 @@
+flowchart TB
+    talk["While you talk<br/>facts you state,<br/>corrections,<br/>document passages"]
+    insight(["Session ends<br/>she sums it up"])
+    beliefs(["Weigh her<br/>own ideas"])
+    prune["Set weak<br/>beliefs aside"]
+    habits["Adjust<br/>her style"]
+    db[("Memory<br/>database")]
+    next["Loaded into the<br/>next session"]
+
+    insight --> beliefs --> prune --> db
+    insight --> habits --> db
+    talk --> db
+    db --> next
+
+    classDef model fill:#fdebd3,stroke:#b8650f,color:#101b25
+    class insight,beliefs model

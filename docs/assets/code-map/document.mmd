@@ -1,0 +1,26 @@
+flowchart TB
+    file["Your file"]
+    extract["Extract the text<br/>filereader.py"]
+    fits{"Fits in one turn?"}
+    whole["Use the full text"]
+    notes(["Condense each section<br/>into short notes"])
+    source["Check the source<br/>source_quality.py"]
+    pick(["Pick and weigh passages<br/>worth remembering"])
+    draft(["Chat model writes a draft"])
+    quotes{"Every quotation found<br/>in the extracted text?"}
+    ok["Show the reply"]
+    general(["She rewrites it<br/>says what she can't verify,<br/>stays general"])
+    recheck{"Passes the<br/>same check?"}
+    cut["Show the draft without<br/>the unsupported points"]
+
+    file --> extract --> fits
+    fits -- yes --> whole --> source
+    fits -- no --> notes --> source
+    source --> pick --> draft --> quotes
+    quotes -- yes --> ok
+    quotes -- no --> general --> recheck
+    recheck -- yes --> ok
+    recheck -- no --> cut
+
+    classDef model fill:#fdebd3,stroke:#b8650f,color:#101b25
+    class notes,pick,draft,general model

@@ -32,6 +32,17 @@ class CodeMap(unittest.TestCase):
             elif not target.startswith("http"):
                 self.assertTrue((ROOT / "docs" / target.split("#")[0]).exists(), target)
 
+    def test_pictures_show_everywhere_and_match_their_source(self):
+        # The GitHub mobile app shows Mermaid blocks as code.
+        self.assertNotIn("```mermaid", MAP)
+        from scripts.gen_code_map import FOLDER, fingerprint
+        sources = {p.stem for p in FOLDER.glob("*.mmd")}
+        self.assertEqual(sources, set(re.findall(r'src="assets/code-map/(\w+)\.png"', MAP)))
+        for name in sources:
+            picture = (FOLDER / f"{name}.png").read_bytes()
+            self.assertIn(fingerprint(FOLDER / f"{name}.mmd").encode(), picture,
+                          f"{name}.mmd changed. Run: python scripts/gen_code_map.py")
+
 
 if __name__ == "__main__":
     unittest.main()
