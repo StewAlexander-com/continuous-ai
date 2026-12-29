@@ -107,12 +107,18 @@ def strip_wrapping_quotes(s: str) -> str:
     return s
 
 
+_WINDOWS = os.name == "nt"
+
+
 def looks_like_path(s: str) -> bool:
     """True for explicit paths only — not English ('in the logs')."""
     t = strip_wrapping_quotes(s)
     if not t:
         return False
-    return t.startswith(("/", "~", "./", "../"))
+    if t.startswith(("/", "~", "./", "../")):
+        return True
+    # C:\folder or C:/folder. Windows only: elsewhere x:\d is a regex.
+    return _WINDOWS and re.match(r"[A-Za-z]:[\\/]", t) is not None
 
 
 def parse_search_arg(arg: str) -> tuple[str, list[str] | None]:
