@@ -15,6 +15,38 @@ Tell Aida you prefer short answers with one example. Next time, ask for two. Ope
 
 **Open or reopen Aida** after [one-time setup](#try-aida): double-click **Aida.command** on Mac or **Aida.cmd** on Windows. On Linux run **`bash run.sh`**. Closed the browser tab? Use the same launcher again, not a bookmark to the temporary address.
 
+## Who is Aida for?
+
+Aida is made for people who question, investigate and reconsider. Try one of these questions with your own material.
+
+**Writers and journalists**
+
+Attach an interview transcript. Ask “What did the mayor say about the deadline? Quote the exact words and show me where they appear.”
+
+**Researchers and educators**
+
+Attach a study or a chapter. Ask “Which passages support the author’s conclusion? Where does the author express doubt?”
+
+**Legal and financial analysts**
+
+Paste two versions of a clause or two earnings forecasts. Ask “What changed between these versions? Show the wording or figures side by side.”
+
+**Engineers and problem solvers**
+
+Describe a proposed fix and the evidence behind it. Ask “What are we assuming about the cause? What observation would prove us wrong?”
+
+**Consultants and decision makers**
+
+Save a project constraint. When it changes, correct it and open Memory. Ask “What deadline do you remember for this project? What did I tell you originally?”
+
+**Independent thinkers**
+
+Describe a choice and the two options you see. Ask “What assumption do both options share? If we let it go, what else could we try?”
+
+A matching quote confirms the wording. Check the original for context, especially when a scan is hard to read. Aida can miss details or misinterpret a passage. Review saved information in Memory before relying on it.
+
+Your chats and memories stay on your computer by default. [Review privacy settings](#what-stays-on-your-computer) or [learn how document checks work](#reviewing-documents).
+
 ## A conversation that can continue<a name="what-aida-does"></a><a name="architecture"></a>
 
 <picture>
