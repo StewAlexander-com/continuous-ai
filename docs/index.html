@@ -224,6 +224,22 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
  header{padding:4px 0}
 }
 @media(max-width:355px){.actions{gap:14px}.topic{padding-inline:14px;gap:10px}}
+#audience{padding:clamp(28px,3.6vw,48px) 0 12px}
+#audience h2{font-size:clamp(26px,2.8vw,37px);line-height:1.18;margin:0 0 12px}
+#audience>p{max-width:65ch;text-wrap:pretty}
+#audience details{border:0;margin-top:6px}
+#audience summary{font-size:17px;color:var(--gold);padding:12px 0;justify-content:flex-start}
+#audience table{border-collapse:collapse;width:100%;text-align:left;line-height:1.5}
+#audience th,#audience td{padding:13px 0;border-bottom:1px solid var(--line);vertical-align:top}
+#audience th{font-weight:550;width:35%;padding-right:18px}
+#audience thead,#audience a{color:var(--gold)}
+#audience td{color:var(--dim)}
+#audience .note{padding:20px 0 10px;font-size:16px}
+#audience a{text-decoration:underline;text-underline-offset:4px}
+@media(max-width:640px){#audience table,#audience tbody,#audience tr,#audience tbody th,#audience td{display:block;width:100%}
+#audience thead{position:absolute;clip-path:inset(50%);width:1px;overflow:hidden}
+#audience tbody th{padding:14px 0 3px;border:0;color:var(--gold)}
+#audience td{padding:0 0 14px}}
 </style></head><body>
 <header><a class="brand" href="#home"><i class="mark"></i>Aida</a><nav><a href="#install">Install</a><a href="#explore">Explore</a><a href="#evidence">Evidence</a><a href="https://github.com/StewAlexander-com/continuous-ai">GitHub</a></nav></header>
 <main id="home">
@@ -233,6 +249,24 @@ section>.label:before,.intro>.label:before,.try>.label:before{content:"";width:2
 <p>Aida runs on your computer. See what she remembers across chats, correct it and question her conclusions.</p>
 <div class="actions"><a class="cta" href="#install">Install Aida <span>↓</span></a><a href="#explore">Explore Aida</a></div>
 <small>Open source · Local by default · Yours to question</small>
+</section>
+<section id="audience" aria-labelledby="audience-title">
+<h2 id="audience-title">Aida is made for people who question, investigate and reconsider.</h2>
+<p>She can help you check sources, challenge assumptions and revisit conclusions as you learn more.</p>
+<details>
+<summary>See how Aida could help you</summary>
+<table aria-label="How Aida helps different readers"><thead><tr><th scope="col">Who</th><th scope="col">How Aida helps</th></tr></thead>
+<tbody>
+<tr><th scope="row">Writers &amp; journalists</th><td>Checks quotations against source text.</td></tr>
+<tr><th scope="row">Researchers &amp; educators</th><td>Connects findings to supporting evidence.</td></tr>
+<tr><th scope="row">Legal &amp; financial analysts</th><td>Helps identify discrepancies between documents.</td></tr>
+<tr><th scope="row">Engineers &amp; problem solvers</th><td>Challenges assumptions and explores alternatives.</td></tr>
+<tr><th scope="row">Consultants &amp; decision makers</th><td>Remembers context you can inspect and correct.</td></tr>
+<tr><th scope="row">Independent thinkers</th><td>Helps uncover perspectives you may have missed.</td></tr>
+</tbody></table>
+<p class="note">Your conversations and memories stay on your computer by default.</p>
+<p><a href="https://github.com/StewAlexander-com/continuous-ai/blob/main/README.md#who-is-aida-for">Explore practical examples on GitHub →</a></p>
+</details>
 </section>
 <section id="install"><div class="intro"><span class="label">Installation</span>
 <h2>Make Aida yours.</h2><p>Choose your computer to get started.</p></div><div class="platforms">
