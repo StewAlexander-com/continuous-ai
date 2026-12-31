@@ -47,6 +47,28 @@ A matching quote confirms the wording. Check the original for context, especiall
 
 Your chats and memories stay on your computer by default. [Review privacy settings](#what-stays-on-your-computer) or [learn how document checks work](#reviewing-documents).
 
+## How Aida compares with other AI assistants
+
+Aida runs on your computer. You can see what she remembers, correct it and revisit conclusions as evidence changes.
+
+| Assistant | Returning to a project | Checking a source |
+| --- | --- | --- |
+| Aida | [Inspect and correct local memories.](https://github.com/StewAlexander-com/continuous-ai/blob/main/README.md#a-conversation-that-can-continue) | [Check her quotes against text extracted from your document.](https://github.com/StewAlexander-com/continuous-ai/blob/main/README.md#reviewing-documents) |
+| ChatGPT | [Personalize replies with memories or past chats.](https://help.openai.com/en/articles/8590148-memory-faq) | [Follow citations in web search results.](https://help.openai.com/en/articles/9237897-chatgpt-search) |
+| Claude | [Search past chats or use remembered context.](https://support.claude.com/en/articles/11817273-using-claude-s-chat-search-and-memory-to-build-on-previous-context) | [Review sources cited in web searches.](https://support.claude.com/en/articles/10684626-enabling-and-using-web-search) |
+| Gemini | [Use past chats to personalize replies.](https://support.google.com/gemini/answer/15637730?hl=en) | [Explore related links and files when available.](https://support.google.com/gemini/answer/14143489?hl=en) |
+
+*Reviewed December 31, 2026. Links open documentation. Features vary by plan, region and settings.*
+### When another assistant may be a better choice
+
+- **Quick setup or limited hardware.** A hosted assistant runs without a local model.
+- **Complex reasoning.** A larger cloud model may outperform one your computer can run.
+- **Specialized tasks.** Look for built-in web search, media creation or connections to your workplace tools.
+
+**Using both?** Find a new study with web search. Bring it to Aida and ask, “Which passage would change our earlier conclusion?” Check the context even when the wording matches.
+
+> Part of being honest is recognizing when someone else may be better suited to help.
+
 ## A conversation that can continue<a name="what-aida-does"></a><a name="architecture"></a>
 
 <picture>
