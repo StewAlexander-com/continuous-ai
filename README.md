@@ -17,7 +17,7 @@ Tell Aida you prefer short answers with one example. Next time, ask for two. Ope
 
 ## Who is Aida for?
 
-Aida is made for people who question, investigate and reconsider. Try one of these questions with your own material.
+Aida is made for people who question, investigate and reflect. Try one of these questions with your own material.
 
 **Writers and journalists**
 
