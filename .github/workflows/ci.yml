@@ -5,6 +5,8 @@ on:
     branches: [main, aida/gate-01-baseline, aida/phase-a-identity-fixes, aida/phase-b-shadow, aida/phase-c-selection]
   pull_request:
     branches: [main]
+  # release.yml calls this workflow on a version tag and publishes only if it passes.
+  workflow_call:
 
 # Stop obsolete PR revisions from occupying scarce runners. Push runs
 # (especially main and its release job) each keep an independent group.
@@ -52,6 +54,17 @@ jobs:
 
       - name: Offline runtime and persistence
         run: python test_gate_baseline.py --focused --output evidence/${{ runner.os == 'Linux' && 'Ubuntu' || runner.os }}-${{ matrix.python-version }}.json
+
+      - name: Clean install from the release archive (synthetic home, nothing inherited)
+        shell: bash
+        env:
+          AIDA_PRIVATE_TERMS: ${{ secrets.AIDA_PRIVATE_TERMS }}
+        run: |
+          if python scripts/clean_install.py --negative-control; then
+            echo "::error::The clean-install gate missed a planted private term."
+            exit 1
+          fi
+          python scripts/clean_install.py
 
       - name: Launcher icons and shortcut migration
         if: matrix.python-version == '3.12'
@@ -133,6 +146,9 @@ jobs:
 
       - name: Code map matches the files, and no personal data ships
         if: runner.os == 'Linux'
+        env:
+          # Optional repository secret, one private term per line. Unset: that check skips.
+          AIDA_PRIVATE_TERMS: ${{ secrets.AIDA_PRIVATE_TERMS }}
         run: |
           python test_code_map.py
           python test_no_personal_data.py

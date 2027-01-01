@@ -164,7 +164,7 @@ What you state and what she concludes are stored separately, and weighing her ow
 | `model_setup.py` | Download, test and switch models |
 | `upgrade.py` | Copies your data into a newer version. `Upgrade Aida.command` and `Upgrade Aida.cmd` open it |
 | `tuner.py`, `tuning_facade.py`, `learning_ui.py` | Optional model tuning on Apple silicon, and its on-screen text |
-| `scripts/` | Dock app, shortcuts, diagrams, demo recorder and test runner |
+| `scripts/` | Dock app, shortcuts, diagrams, demo recorder, test runner and the clean-install release gate |
 
 </details>
 

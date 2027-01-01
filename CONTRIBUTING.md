@@ -29,9 +29,18 @@ python -m compileall -q *.py     # everything compiles
 python schemas.py                # dataclasses instantiate + serialize
 python eval.py                   # storage + evaluation + failure-mode suite
 python scripts/run_regressions.py  # every offline test (commit first: it tests tracked files)
+python scripts/clean_install.py    # install the release archive as a new user (commit first)
 ```
 
 The failure-mode suite needs `lancedb`, `pyarrow`, and `pyyaml` but not Ollama, so it runs in CI without a model server.
+
+## Release gate: a clean install
+
+Your computer is not a new user's computer. `scripts/clean_install.py` unpacks the same archive GitHub publishes as "Source code (zip)" into a temporary folder, gives it an empty home folder and no inherited settings, runs setup and a first conversation against a stand-in model server, and fails if your home folder, your checkout path or a private term reaches a prompt, the output or a saved file. No model runs, so it says nothing about answer quality.
+
+A version tag publishes a release only after CI, including this gate, passes on the tagged commit.
+
+To also check for names, addresses or hostnames that must never ship, put them one per line in `AIDA_PRIVATE_TERMS` (a repository secret in CI, or your own shell). Never commit that list. Failures name the file and the term's position, never the term. Leave out names that are meant to be public, such as the author credit in the license.
 
 ## Pull requests
 
